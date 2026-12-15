@@ -1,0 +1,599 @@
+
+:root { --button-gap: 8px }
+*{box-sizing:border-box}body{margin:0;padding:10px;background:#111416;color:#edf1ef;font:14px system-ui;--mint:#97efce}
+header,nav,.row,#files label{display:flex;align-items:center;gap:10px}header{justify-content:space-between}b{font-size:22px;letter-spacing:-1px}i{display:inline-block;background:var(--mint);width:26px;height:22px;border-radius:14px 2px;transform:skew(-15deg);margin-right:10px;vertical-align:middle}
+small,p,output{color:#acb8bc;line-height:1.6}small{font-size:12px}header small{color:var(--mint)}
+section,main{display:grid;gap:15px;grid-template-columns:repeat(3,1fr);margin:20px 0 0}#files label,aside,article{background:#1a1f22;border:1px solid #303739;border-radius:14px;min-width:0}#files label{padding:14px;cursor:pointer}#files label span{min-width:0}#files label small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}em{font:20px system-ui;background:#293234;color:var(--mint);padding:7px 13px;border-radius:9px}
+main{grid-template-columns:1fr 295px;margin-top:8px}article{overflow:hidden}nav,aside{padding:16px}button{cursor:pointer;background:#2a3135;border:1px solid transparent;color:inherit;font:600 13px system-ui;border-radius:8px;padding:10px 13px}button:hover,#files label:hover{border-color:var(--mint)}button:disabled{opacity:.4;cursor:default}.active{background:#28463f;color:var(--mint)}.row>*{flex:1}#stage{background:radial-gradient(#313639 1px,transparent 1px) 0 0/16px 16px,#101315;display:grid;place-items:center;position:relative;height:max(480px,60vh);overflow:hidden}canvas{display:block;max-width:100%;max-height:100%;background:repeating-conic-gradient(#32383a 0 25%,#272c2e 0 50%) 0/18px 18px}#view{position:absolute;touch-action:none;cursor:crosshair}#ring{position:absolute;border:1px solid white;box-shadow:0 0 0 1px black;border-radius:50%;pointer-events:none}#empty{text-align:center;color:#a6b1b5}h2{font-size:17px;color:white}h3{font:600 11px system-ui;text-transform:uppercase;letter-spacing:1.6px;color:#98abae;margin:6px 0 14px}input{width:100%;accent-color:var(--mint);margin:12px 0 18px}output{float:right;font:13px monospace;color:var(--mint)}hr{border:0;border-top:1px solid #343a3c;margin:4px 0 17px}#save{background:var(--mint);color:#102420}footer{padding:12px 18px;color:#acb8bc;font-size:12px}#msg{color:#ffae89;margin-top:10px}[hidden]{display:none!important}
+.narrow-ui #files{grid-template-columns:1fr;gap:6px}.narrow-ui #files label{padding:6px}
+#view{max-width:none;max-height:none}#stage{height:max(420px,55vh)}nav{flex-wrap:wrap;gap:var(--button-gap)}.zoom{display:flex;gap:var(--button-gap);align-items:center;justify-content:center;padding:10px;flex-wrap:wrap}.zoom button{padding:7px 12px}#percent{min-width:64px;text-align:center}textarea,#command{display:block;background:#101416;border:1px solid #475459;color:white;border-radius:8px;width:100%;padding:10px;margin:10px 0;font:14px system-ui;resize:vertical}#chatPane button{margin-bottom:7px}#status{color:var(--mint);display:block;margin:6px 0}#tabs{margin-bottom:18px}#chatPane p{font-size:13px}#stage{contain:layout paint}
+
+#full,#restore{background:var(--mint);color:#102420}
+#restore{position:absolute;top:10px;right:10px;z-index:5;opacity:.65}
+#restore:hover,#restore:focus{opacity:1}
+.wide #workspace{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;min-height:0;border:0;border-radius:0;background:#111416}
+.wide #stage{flex:1;min-height:0;height:auto}
+.wide #sidebar,.wide #shortcutsButton,.wide #assistantButton,.wide #libraryButton,.wide #imageRecipeButton,.wide .ui-size{display:none}
+.wide button,.wide small,.wide footer,.wide input,.wide textarea{font-size:15px}
+.wide nav{padding:8px}
+.wide footer{padding:5px 12px}
+.clean nav,.clean footer,.clean .zoom,.clean #quick,.clean #previewNav{display:none}
+.narrow-ui .wide button{padding:6px;font-size:13px}
+.narrow-ui .wide footer,.short-ui .wide footer{display:none}
+
+#quick{position:absolute;top:8px;left:8px;z-index:3;background:#101619e8;border:1px solid #ffffff35;border-radius:10px;box-shadow:0 3px 12px #0004;padding:6px;color:white;font-size:15px}
+.quick-actions { display: flex; flex-wrap: wrap; gap: var(--button-gap) }
+#quick button{padding:6px 9px;font-size:15px}
+#quick .canvas-icon { display: grid; place-items: center }
+.canvas-icon svg { width: 1.2em; height: 1.2em; display: block }
+#quick input{margin:6px 0;display:block;cursor:pointer}
+#sketchInk { display: grid; gap: 5px; margin-top: 6px }
+#sketchInk label { display: flex; align-items: center; gap: 5px }
+#sketchInk select { flex: 1; color: inherit; background: #293234; color-scheme: dark }
+#sketchInk input[type=color] { width: 38px; height: 24px; padding: 1px; margin: 0 }
+#sketchSoftness { min-width: 70px; flex: 1 }
+#quickText{text-align:center;margin-top:8px}
+#quick.fold #fold svg { transform: rotate(180deg) }
+#quick.fold #quickBody,#quick.fold button:not(#fold){display:none}
+#quick output{float:none;font-size:16px}
+#stage{user-select:none}
+#quick .active{color:#102420;background:var(--mint)}
+.compact-ui #restore{top:auto;bottom:10px}.compact-ui #quick button{padding:5px}
+
+#empty{position:absolute;inset:0;background:transparent;font-size:15px;line-height:1.6}
+#empty strong{display:block;color:var(--mint);font-size:20px}
+#empty:hover{background:#97efce09}
+#dropHint,#dropError{position:absolute;pointer-events:none;z-index:6;text-align:center;font-weight:600;font-size:17px}
+#dropHint{inset:6px;display:grid;place-items:center;background:#102420e8;color:var(--mint);border:2px dashed var(--mint);border-radius:12px}
+#dropError{bottom:12px;max-width:90%;background:#381f18;color:#ffcebb;padding:10px;border-radius:8px}
+#files label.over{border-color:var(--mint);background:#28463f}
+
+#sidebar { display: flex; flex-direction: column; overflow: hidden }
+#gptImagesPane #files { grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr)); gap: 8px; margin: 12px 0 }
+#gptImagesPane #files label { padding: 8px }
+#gptImagesPane:not([data-sunburst-mode=edit]) #files label:nth-of-type(3) { display: none }
+#gptImagesPane :is(p,small) { overflow-wrap: anywhere }
+#sunburstForm, #sunburstResult { display: grid; gap: 8px; margin: 12px 0; padding: 10px; border: 1px solid #475459; border-radius: 8px }
+#imageCustomSize input { box-sizing: border-box; min-width: 0; margin: 0 }
+#sunburstForm .row { flex-wrap: wrap }
+.gpt-export-tools, #gptEditInputs { display: grid; gap: var(--button-gap) }
+.gpt-export-tools button { max-width: 100%; overflow-wrap: anywhere }
+.row:has(> :is(button, a)) { gap: var(--button-gap) }
+#sunburstPrompt { margin: 0; box-sizing: border-box }
+ #inspectSunburst { min-width: 0; padding: 0; cursor: zoom-in }
+#sunburstPreview { display: block; width: 100%; max-height: 320px; object-fit: contain }
+#sunburstDownload { color: var(--mint); align-self: center; text-align: center }
+.gpt-intent { display: grid; gap: 4px }
+.gpt-intent select { color: inherit; color-scheme: dark; background: #111416; border: 1px solid #475459; border-radius: 6px; padding: 7px }
+#outputInspector { width: min(1040px, 92vw); max-height: 92vh; padding: 12px; color: inherit; background: #191e21; border: 1px solid #475459; border-radius: 10px }
+#outputInspector::backdrop { background: #000a }
+#inspectStage { position: relative; height: min(65vh, 760px); overflow: hidden; background: #101416; touch-action: none; cursor: grab }
+#inspectStage img { position: absolute; max-width: none; pointer-events: none; user-select: none }
+#outputContext { position: fixed; z-index: 100; padding: 4px; background: #191e21; border: 1px solid #475459; border-radius: 8px }
+#gptAlignDialog { width: min(1120px, 94vw); max-height: 90vh; color: inherit; background: #191e21; border: 1px solid #475459; border-radius: 8px }
+#gptAlignDialog::backdrop { background: #000a }
+#gptAlignPreview { position: relative; width: 100%; height: min(52vh, 620px); overflow: hidden; touch-action: none; cursor: move; background: #101416 }
+#gptAlignScene { position: absolute; pointer-events: none }
+#gptBrushRing { position: absolute; z-index: 2; pointer-events: none; border: 1px solid white; border-radius: 50%; box-shadow: 0 0 1px 1px #111 }
+#gptAlignDialog .row { flex-wrap: wrap }
+#gptAlignPreview canvas { max-width: none; max-height: none }
+#gptAlignBase { width: 100%; height: auto }
+#gptAlignOverlay { position: absolute; opacity: .55; background: none; pointer-events: none }
+#gptMaskNotice { display:block; margin:4px 0 }
+#gptAlignDialog input[type=color] { height:32px }
+#gptAlignDialog input { margin: 4px 0 8px; width: 100%; box-sizing: border-box }
+.gpt-references { display: grid; gap: 6px; margin-bottom: 12px }
+.gpt-references ol { display: grid; gap: 6px; padding-left: 22px; margin: 0 }
+.gpt-references li { padding: 5px; border: 1px solid #344345; border-radius: 8px }
+.gpt-references li div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.gpt-references img { width: 40px; height: 40px; object-fit: cover; border-radius: 5px }
+.gpt-references li button { padding: 4px 7px }
+.gpt-primary-reference { display: flex; gap: 7px; align-items: center; text-align: left; overflow-wrap: anywhere }
+#canvasEditActions { justify-content: flex-start; padding: 6px 16px; border-bottom: 1px solid #303739 }
+.canvas-amount { width: min(100%, 250px); padding-inline: 6px }
+.canvas-amount input { display: block; margin: 4px 0 }
+.canvas-amount small { display: block }
+#tabs {
+ flex: none;
+ flex-wrap: wrap;
+ gap: var(--button-gap);
+ padding: 4px;
+ margin-bottom: 8px;
+ border: 1px solid #303b3d;
+ border-radius: 11px;
+ background: #14191b;
+}
+#tabs button {
+ flex: 1 1 auto;
+ min-height: 36px;
+ padding: 7px 10px;
+ background: transparent;
+ color: #bcc9cb;
+}
+#tabs button:hover:not(.active) { background: #242d30; color: #edf1ef }
+#sectionActions { gap: var(--button-gap); justify-content: flex-start }
+.section-toolbar:not(:has(#sectionActions:not([hidden]))) { display: none }
+#sectionActions button { flex: none; padding: 5px 9px }
+#tabs button.active { background: #28463f; border-color: #467469; color: var(--mint) }
+#tabs button:focus-visible,
+.generation-actions button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
+#tabs button[data-generating] { box-shadow: inset 0 0 0 1px var(--mint) }
+#tabs button[data-generating]::after {
+ content: "";
+ display: inline-block;
+ width: .9em;
+ height: .9em;
+ margin-inline-start: .45em;
+ vertical-align: -.15em;
+ border: .16em solid #52645f;
+ border-top-color: var(--mint);
+ border-right-color: var(--mint);
+ border-radius: 50%;
+ animation: forge-tab-spin .8s linear infinite;
+}
+@keyframes forge-tab-spin { from { transform: rotate(0turn) } to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: reduce) {
+ #tabs button[data-generating]::after {
+  content: "Running";
+  width: auto;
+  height: auto;
+  padding: 1px 4px;
+  vertical-align: baseline;
+  border: 0;
+  border-radius: 4px;
+  background: #28463f;
+  color: var(--mint);
+  font-size: .85em;
+  animation: none;
+ }
+}
+#generationPane,#creationPane,#img2imgPane,#hiresPane,.generation-form { display: flex; flex: 1; flex-direction: column; min-height: 0 }
+#stage[data-creation] :is(#qpaint,#qerase,#qundo,#qredo,#quickBody) { display: none }
+.generation-actions progress { width: 100%; accent-color: var(--mint) }
+#gptImagesPane,#chatPane,.generation-options { min-height: 0; overflow-y: auto }
+.generation-options { display: grid; flex: 1; align-content: start; gap: 12px; padding: 8px 8px 4px 0; border-top: 1px solid #475459 }
+.generation-actions {
+ flex: none;
+ display: grid;
+ gap: 6px;
+ padding: 0 0 5px;
+}
+.workflow-primary, .workflow-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--button-gap) }
+.workflow-primary button, .workflow-tools button { padding: 5px 9px; min-height: 28px }
+.workflow-run-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--button-gap); width: min(100%, calc(588px + var(--button-gap))) }
+.workflow-primary .workflow-run-buttons button, .workflow-primary #sunburstRun { min-height: 41px }
+.workflow-primary #sunburstRun { width: min(100%, 294px) }
+.workflow-primary small, .workflow-tools small { overflow-wrap: anywhere }
+.generation-actions > small:empty, .workflow-primary > small:empty { display: none }
+.gpt-image-actions { flex: none; padding-bottom: 8px }
+.generation-actions button:not([data-generate]):enabled { border-color: #3b494d }
+.generation-actions button:not([data-generate]):enabled:hover { border-color: var(--mint); background: #334145 }
+.generation-actions button[data-generate]:enabled:hover { background: #b4f7df }
+.generation-form label { display: grid; gap: 5px; min-width: 0 }
+.settings-group { min-width: 0; border: 1px solid #475459; border-radius: 8px }
+.recipe-copy label { display: block }
+.recipe-copy input[type=checkbox] { width: auto; margin: 0 5px 0 0 }
+.recipe-copy [data-recipe-fields] { display: flex; flex-wrap: wrap; gap: 6px 14px }
+.settings-group > summary { cursor: pointer; padding: 8px 10px; font-weight: 600 }
+.generation-form fieldset {
+ display: grid;
+ gap: 9px;
+ min-width: 0;
+ margin: 0;
+ padding: 10px;
+ border: 1px solid #475459;
+ border-radius: 8px;
+}
+.settings-group > fieldset { border: 0 }
+.generation-form input[readonly] { color: #bac7c8 }
+.generation-form select,
+.generation-form input,
+.generation-form textarea {
+ width: 100%;
+ min-width: 0;
+ margin: 0;
+ padding: 7px;
+ color: inherit;
+ background: #101416;
+ border: 1px solid #475459;
+ border-radius: 6px;
+ font: inherit;
+ color-scheme: dark;
+}
+textarea { min-height: 3em; max-height: calc(var(--ui-viewport-height, 100vh) * .55) }
+.generation-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.generation-guide,.generation-slider { display: grid; gap: 6px }
+.generation-slider-values { display: grid; grid-template-columns: minmax(0,1fr) 74px; gap: 8px; align-items: center }
+.generation-form .generation-slider-values input[type=range] { padding: 0; border: 0 }
+.generation-form [data-generate], #sunburstRun { color: #102420; background: var(--mint) }
+#sunburstRun:enabled:hover { background: #b4f7df }
+:is(#appSettingsPane, #chatPane, #gptImagesPane) button:not(#inspectSunburst, #gptAlignDialog button) { padding: 5px 9px }
+.generation-form [data-job] { min-height: 1.6em }
+.generation-preview { display: grid; gap: 6px; margin: 0 }
+.generation-preview progress { width: 100%; accent-color: var(--mint) }
+.generation-form [data-review] { min-width: 0; overflow-wrap: anywhere }
+.generation-form [data-warnings] { color: #ffae89 }
+.generation-form [data-apply] { background: var(--mint); color: #102420 }
+#previewNav {
+ position: absolute;
+ inset: 0;
+ z-index: 4;
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ padding: 0 8px;
+ pointer-events: none;
+}
+#previewNav button {
+ pointer-events: auto;
+ min-width: 42px;
+ min-height: 44px;
+ padding: 0 8px;
+ border-color: #829296;
+ background: #111416e8;
+ font-size: 28px;
+ line-height: 1;
+}
+.canvas-views { display: flex; flex-wrap: wrap; gap: var(--button-gap); padding: 3px; border: 1px solid #475459; border-radius: 10px }
+.canvas-views [aria-pressed=true] { background: #28463f; color: var(--mint) }
+.empty-view { padding: 42px 16px; text-align: center; color: #b9c8ca; pointer-events: none }
+
+#desk {
+ --sidebar-size: 295px;
+ column-gap: 0;
+ grid-template-columns: minmax(0, 1fr) 14px clamp(230px, var(--sidebar-size), 48%);
+}
+#stage { height: var(--canvas-height, max(420px, 55vh)) }
+.wide #stage { height: auto }
+body:not(.narrow-ui) {
+ display: flex;
+ flex-direction: column;
+ min-height: var(--ui-viewport-height, 100vh);
+}
+body:not(.narrow-ui) > :is(header, #files, #msg) { flex: none }
+body:not(.narrow-ui) #desk:not(.wide) { flex: 1 0 auto; align-items: stretch }
+body:not(.narrow-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=top],[data-position=bottom])) { grid-template-rows: auto 13px minmax(440px, 1fr); row-gap: 0 }
+body:not(.narrow-ui,.short-ui):has(> #desk:not(.wide) > #assistantDialog[open]:is([data-position=top],[data-position=bottom])) {
+ height: var(--ui-viewport-height, 100vh);
+ overflow: hidden;
+}
+body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=top],[data-position=bottom])) {
+ flex: 1 1 0;
+ min-height: 0;
+ grid-template-rows: auto 13px minmax(0, 1fr);
+}
+body:not(.narrow-ui,.short-ui) #desk:not(.wide) > #assistantDialog[open]:is([data-position=top],[data-position=bottom]) {
+ max-height: min(680px, calc(var(--ui-viewport-height, 100vh) - 310px));
+}
+#editorCards { display: contents }
+body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=top],[data-position=bottom])) > #editorCards {
+ display: grid;
+ grid-column: 1 / -1;
+ grid-template-columns: subgrid;
+ grid-template-rows: minmax(min-content, 1fr);
+ min-height: 0;
+ overflow-y: auto;
+ overscroll-behavior-y: contain;
+}
+body:not(.narrow-ui) #desk:not(.wide) #workspace {
+ display: flex;
+ flex-direction: column;
+ align-self: start;
+ min-height: var(--canvas-height, var(--default-card-height, 440px));
+}
+body:not(.narrow-ui) #desk:not(.wide) #stage {
+ flex: 1 0 auto;
+ height: var(--canvas-height, 220px);
+ min-height: 220px;
+}
+body:not(.narrow-ui) #desk:not(.wide) #sidebar {
+ align-self: start;
+ height: var(--settings-height, var(--default-card-height, 440px));
+ min-height: 330px;
+}
+#workspace > :is(nav, footer, .zoom, .resize-handle) { flex: none }
+.resize-handle {
+ display: grid;
+ place-items: center;
+ touch-action: none;
+ user-select: none;
+}
+.resize-handle::before {
+ content: "";
+ border-radius: 8px;
+ background: #687b7d;
+}
+.resize-handle:hover::before,
+.resize-handle:focus-visible::before,
+.resize-handle.dragging::before { background: var(--mint) }
+#sidebarResize { cursor: col-resize }
+#sidebarResize::before { width: 4px; height: 38px }
+#settingsResize { margin-top: auto; flex: none }
+#canvasResize, #settingsResize { height: 14px; cursor: row-resize }
+#canvasResize::before, #settingsResize::before { width: 38px; height: 4px }
+.wide #sidebarResize, .wide #canvasResize, .wide #settingsResize { display: none }
+.narrow-ui #desk { grid-template-columns: minmax(0, 1fr) }
+.narrow-ui #sidebar { height: var(--settings-height, min(690px, max(330px, var(--ui-viewport-height, 100vh)))) }
+.narrow-ui #sidebarResize { display: none }
+
+.ui-size { display: flex; align-items: center; gap: 6px; white-space: nowrap }
+.ui-size select {
+ color: inherit;
+ background: #2a3135;
+ border: 1px solid #475459;
+ border-radius: 8px;
+ padding: 7px;
+ font: inherit;
+ color-scheme: dark;
+}
+
+#shortcutGuide {
+ width: min(520px, calc(var(--ui-viewport-width, 100vw) - 28px));
+ max-height: calc(var(--ui-viewport-height, 100vh) - 28px);
+ border: 1px solid #475459;
+ border-radius: 14px;
+ padding: 16px;
+ color: inherit;
+ background: #1a1f22;
+}
+#shortcutGuide::backdrop { background: #080a0bd0 }
+#shortcutGuide form { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#shortcutGuide h2 { margin: 0 }
+#shortcutGuide dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; margin-bottom: 0 }
+#shortcutGuide dd { margin: 0; color: #bac7c8 }
+#shortcutGuide kbd { display: inline-block; padding: 2px 5px; border: 1px solid #657477; border-radius: 4px; background: #101416 }
+
+#assistantDialog {
+ position: static;
+ grid-column: 1 / -1;
+ grid-row: 1;
+ width: auto;
+ min-width: 0;
+ max-width: none;
+ box-sizing: border-box;
+ height: var(--assistant-height, 300px);
+ min-height: 225px;
+ max-height: min(680px, 75vh);
+ margin: 0;
+ padding: 12px 12px 8px;
+ overflow: hidden;
+ border: 1px solid #475459;
+ border-radius: 14px;
+ color: inherit;
+ background: #1a1f22;
+}
+#assistantDialog[open] {
+ display: flex;
+ flex-direction: column;
+ gap: 8px;
+}
+#assistantDialog header, .assistant-threads, .assistant-composer-tools {
+ display: flex; align-items: center; flex-wrap: wrap; gap: var(--button-gap);
+}
+#assistantDialog header { justify-content: space-between; flex: none }
+#assistantDialog h2 { margin: 0 }
+.assistant-float-handle { display: none }
+body:not(.assistant-popup) #assistantDialog[data-position=floating] .assistant-float-handle {
+ display: block;
+ flex: none;
+ padding: 5px 9px;
+ border-radius: 6px;
+ background: #2a3135;
+ color: #bac7c8;
+ text-align: center;
+ cursor: grab;
+ touch-action: none;
+ user-select: none;
+}
+.assistant-float-handle:active { cursor: grabbing }
+#assistantDialog[data-position=floating] {
+ position: fixed;
+ z-index: 10;
+ top: clamp(0px, var(--chat-top, 52px), max(0px, calc(var(--ui-viewport-height, 100vh) - 120px)));
+ left: clamp(0px, var(--chat-left, calc(var(--ui-viewport-width, 100vw) - 452px)), max(0px, calc(var(--ui-viewport-width, 100vw) - 440px)));
+ width: min(440px, var(--ui-viewport-width, 100vw));
+ max-width: var(--ui-viewport-width, 100vw);
+ height: min(500px, 75vh);
+ resize: both;
+ overflow: hidden;
+}
+@media (min-width: 1000px) {
+ body:not(.narrow-ui,.short-ui):has(> #desk:not(.wide) > #assistantDialog[open]:is([data-position=left],[data-position=right])) {
+  height: var(--ui-viewport-height, 100vh);
+  overflow: hidden;
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=left],[data-position=right])) {
+  flex: 1 1 0;
+  min-height: 0;
+  --side-chat-width: clamp(250px, var(--assistant-width, min(25%, 420px)), 48%);
+  grid-template-columns: minmax(0,1fr) 14px clamp(230px,var(--sidebar-size),32%) 14px var(--side-chat-width);
+  grid-template-rows: minmax(0,1fr);
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open][data-position=left]) {
+  grid-template-columns: var(--side-chat-width) 14px minmax(0,1fr) 14px clamp(230px,var(--sidebar-size),32%);
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide) > #assistantDialog[open]:is([data-position=left],[data-position=right]) {
+  grid-column: 5;
+  grid-row: 1;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  border-radius: 12px;
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide) > #assistantDialog[open][data-position=left] {
+  grid-column: 1;
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=left],[data-position=right])) > #assistantSideResize { display: grid; grid-column: 4; grid-row: 1 }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open][data-position=left]) > #assistantSideResize { grid-column: 2 }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open]:is([data-position=left],[data-position=right])) > #editorCards {
+  display: grid;
+  grid-column: 1 / 4;
+  grid-row: 1;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(min-content, 1fr);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+ }
+ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open][data-position=left]) > #editorCards { grid-column: 3 / 6 }
+}
+#assistantDialog .assistant-split { display: grid; flex: 1; min-height: 0; grid-template-rows: minmax(44px, 1fr) 12px minmax(74px, min(var(--assistant-composer-height, 96px), max(74px, calc(100% - 56px)))) }
+.assistant-split-handle { cursor: row-resize }
+.assistant-split-handle::before { width: 38px; height: 4px }
+#assistantDialog .assistant-log { align-content: start; min-height: 0; box-sizing: border-box; border: 1px solid #323c40; border-radius: 8px }
+#assistantDialog .assistant-log:empty::before { content: 'Start a conversation'; color: #aab9be; padding: 10px }
+#assistantDialog .assistant-form { min-width: 0; min-height: 0; overflow-y: auto; grid-template-rows: minmax(44px, 1fr) auto auto }
+#assistantDialog select { min-width: 0; max-width: 100%; color: inherit; color-scheme: dark; background: #101416; border: 1px solid #475459; border-radius: 6px; padding: 6px }
+#assistantDialog :is(header,.assistant-composer-tools) button { padding: 6px 10px }
+.assistant-composer-tools { gap: var(--button-gap) }
+.assistant-meta { display: inline-flex; align-items: center; white-space: nowrap; flex-wrap: wrap; column-gap: 7px }
+.assistant-meta > span:empty { display: none }
+.assistant-meta > span:not(:empty) + span::before { content: "·"; margin-right: 7px }
+.assistant-model { margin-left: auto; display: flex; align-items: center; gap: 6px }
+#appSettingsPane { overflow-y: auto; min-height: 0 }
+.local-config-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--button-gap); padding-bottom: 8px; background: #1a1f22 }
+#appSettingsPane fieldset { margin: 0 0 10px; min-width: 0 }
+#appSettingsPane label { display: block; margin-block: 6px }
+#appSettingsPane input:not([type=checkbox]), #appSettingsPane select { display: block; box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px; border: 1px solid #475459; border-radius: 6px; background: #101416; color: inherit; color-scheme: dark }
+#appSettingsPane input[type=checkbox] { width: auto; margin: 0 }
+#appSettingsPane dd { margin: 2px 0 8px; overflow-wrap: anywhere }
+#assistantDialog small:empty { display: none }
+body.assistant-popup { width: 100%; height: 100dvh; min-height: 0; margin: 0; padding: 0; overflow: hidden }
+.assistant-popup #assistantDialog[open] { position: static; width: 100% !important; height: 100% !important; min-height: 0; max-height: none; border: 0; border-radius: 0; resize: none }
+#assistantSideResize { display: none; cursor: col-resize }
+#assistantSideResize::before { width: 4px; height: 38px }
+#desk:not(:has(> #assistantDialog[open]:is([data-position=top],[data-position=bottom]))) > #assistantResize { display: none }
+#assistantResize { grid-column: 1 / -1; grid-row: 2; height: 13px; cursor: row-resize; }
+#assistantResize::before { width: 38px; height: 4px }
+.wide #assistantDialog[open], .wide #assistantResize { display: none }
+#desk:has(> #assistantDialog[open][data-position=bottom]) > #assistantDialog { grid-row: 3 }
+body:not(.narrow-ui) #desk:not(.wide):has(> #assistantDialog[open][data-position=bottom]) { grid-template-rows: minmax(440px, 1fr) 13px auto }
+body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open][data-position=bottom]) { grid-template-rows: minmax(0, 1fr) 13px auto }
+#desk:has(> #assistantDialog[open][data-position=bottom]) > #editorCards { grid-row: 1 }
+.narrow-ui #desk:has(> #assistantDialog[open][data-position=bottom]) > #assistantDialog { grid-row: 4 }
+.narrow-ui #desk:has(> #assistantDialog[open][data-position=bottom]) > #assistantResize { grid-row: 3 }
+@media (max-width: 620px) { #assistantDialog { min-height: 310px } }
+.assistant-log { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; display: grid; grid-auto-rows: max-content; gap: 8px }
+.assistant-log article { padding: 10px; background: #101416 }
+.assistant-log p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.assistant-log li { overflow-wrap: anywhere }
+.assistant-rejected { margin-top: 6px }
+.assistant-rejected summary { cursor: pointer }
+.assistant-rejected pre { max-height: 250px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 7px; background: #191e21 }
+.assistant-form { display: grid; gap: 5px }
+.assistant-form textarea { margin: 0; min-height: 44px; max-height: none; resize: none; box-sizing: border-box }
+.assistant-attach { display: flex; align-items: center; gap: 8px }
+
+#extendCanvasDialog {
+ width: min(460px, calc(var(--ui-viewport-width, 100vw) - 28px));
+ max-height: calc(var(--ui-viewport-height, 100vh) - 28px);
+ padding: 16px;
+ color: inherit;
+ background: #1a1f22;
+ border: 1px solid #475459;
+ border-radius: 14px;
+}
+#extendCanvasDialog::backdrop { background: #0009 }
+#extendCanvasForm { display: grid; gap: 10px }
+#extendCanvasForm h2 { margin: 0 }
+.extend-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.extend-fields label { display: grid; gap: 4px }
+.extend-fields input {
+ margin: 0; padding: 6px 8px; background: #111416; color: inherit;
+ border: 1px solid #475459; border-radius: 6px; color-scheme: dark;
+}
+.extend-diagram { display: grid; justify-content: center }
+#extendCanvasDiagram { position: relative; background: #355d51; outline: 1px solid var(--mint) }
+#extendCanvasDiagram i { position: absolute; margin: 0; border-radius: 0; transform: none; background: #1a1f22; outline: 1px solid #b9c8ca }
+#imageLibraryDialog {
+ width: min(1100px, calc(var(--ui-viewport-width, 100vw) - 28px));
+ max-height: calc(var(--ui-viewport-height, 100vh) - 28px);
+ padding: 16px;
+ overflow: auto;
+ color: inherit;
+ background: #1a1f22;
+ border: 1px solid #475459;
+ border-radius: 14px;
+}
+#imageLibraryDialog::backdrop { background: #0009 }
+.library-header, .library-controls, .library-pages, .library-recipe-actions {
+ display: flex; align-items: center; flex-wrap: wrap; gap: var(--button-gap);
+}
+.library-search {
+ display: grid;
+ gap: 8px;
+ padding: 10px;
+ margin-bottom: 12px;
+ border: 1px solid #405452;
+ border-radius: 9px;
+ background: #161e20;
+}
+#imageLibraryDialog .library-search input[type=search] { padding: 9px 10px }
+.library-search-actions { display: flex; flex-wrap: wrap; gap: var(--button-gap) }
+.library-visual-progress {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 6px 12px;
+ align-items: center;
+ color: var(--mint);
+ font-size: 13px;
+}
+.library-visual-progress progress { width: 100px; accent-color: var(--mint) }
+.library-header { justify-content: space-between }
+.library-header h2 { margin: 0 }
+#imageLibraryDialog section { display: block; margin-top: 12px }
+#imageLibraryDialog label { display: grid; gap: 4px; max-width: 100%; font-size: 12px }
+#imageLibraryDialog :is(select, input[type=search]) {
+ margin: 0; min-width: 0; max-width: 100%; padding: 7px; color: inherit;
+ background: #111416; border: 1px solid #475459; border-radius: 6px; color-scheme: dark;
+}
+.library-breadcrumbs { gap: 5px; padding: 8px 0 0; flex-wrap: wrap }
+.library-breadcrumbs button { padding: 3px 7px }
+.library-breadcrumbs [aria-current] { color: var(--mint); font-size: 13px; overflow-wrap: anywhere }
+.library-breadcrumbs > :not(:last-child)::after { content: " /"; color: #a1afb0 }
+#imageLibraryDialog [data-library-results] {
+ display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px;
+ max-height: 42vh; overflow: auto; margin-block: 10px;
+}
+#imageLibraryDialog [data-library-results] button { display: grid; min-width: 0; gap: 4px; text-align: left; padding: 6px }
+#imageLibraryDialog [data-library-results] img { width: 100%; height: 100px; object-fit: contain; background: #111416 }
+#imageLibraryDialog .library-folder-card { align-content: start; border-color: #424b3c }
+#imageLibraryDialog .library-folder-icon {
+ position: relative;
+ display: flex;
+ align-items: stretch;
+ height: 90px;
+ gap: 3px;
+ margin-top: 10px;
+ padding: 8px 6px 6px;
+ border-radius: 0 8px 8px 8px;
+ border: 1px solid #a4834b;
+ background: #7b623c;
+}
+#imageLibraryDialog .library-folder-icon::before {
+ content: "";
+ position: absolute;
+ top: -8px;
+ left: -1px;
+ width: 45%;
+ height: 8px;
+ border: 1px solid #a4834b;
+ border-bottom: 0;
+ border-radius: 5px 8px 0 0;
+ background: #7b623c;
+}
+#imageLibraryDialog .library-folder-icon img {
+ flex: 1 1 0;
+ min-width: 0;
+ height: auto;
+ object-fit: cover;
+ border-radius: 3px;
+}
+#imageLibraryDialog [data-library-results] small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#imageLibraryDialog [data-image-name], #imageLibraryDialog [data-recipe-status] { display: block; overflow-wrap: anywhere; margin-block: 6px }
+.library-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px }
+.library-preview img { max-width: min(320px, 100%); max-height: 300px; object-fit: contain }
+.library-draft { margin: 10px 0; padding: 10px; border: 1px solid #475459; border-radius: 8px }
+.library-draft small { display: block; margin-top: 4px }
+.library-draft pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.library-preview textarea { flex: 1 1 240px; min-height: 130px }

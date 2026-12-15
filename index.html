@@ -1,0 +1,158 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:">
+<title>Patchbrush</title>
+<link rel="stylesheet" href="/editor/editor.css">
+<header><b><i></i>Patchbrush</b><small id=serviceStatus aria-live=polite>● &nbsp; Checking services</small></header>
+<div id=msg role=alert></div>
+<main id=desk><dialog id=assistantDialog aria-labelledby=assistantTitle></dialog><div id=assistantResize class=resize-handle role=separator tabindex=0 aria-label="Chat height" aria-controls=assistantDialog aria-orientation=horizontal title="Drag to resize chat. Double-click to reset."></div><div id=assistantSideResize class=resize-handle role=separator tabindex=0 aria-label="Chat width" aria-controls=assistantDialog aria-orientation=vertical title="Drag to resize chat width. Double-click to reset."></div><div id=editorCards><article id=workspace><button id=restore hidden>Show canvas tools (T)</button><nav><button id=target>Target</button><button id=ref>Reference</button><div class=canvas-views role=group aria-label="Canvas view"><button id=maskView aria-pressed=true>Mask</button><button id=sketchView aria-pressed=false>Sketch</button><button id=startingView aria-pressed=false hidden>Starting image</button><button id=liveView aria-pressed=false>Live preview</button><button id=outputView aria-pressed=false>Output</button></div><button id=focusMode hidden>Image only (T)</button><button id=full>Canvas full screen (F)</button><button id=shortcutsButton aria-haspopup=dialog>Shortcuts</button><button id=libraryButton aria-haspopup=dialog>Image library</button><button id=imageRecipeButton aria-haspopup=dialog>Image recipe</button><button id=assistantButton aria-controls=assistantDialog aria-expanded=false>GPT chat</button>
+<label class=ui-size>UI size <select id=uiScale><option value=75>75%</option><option value=85>85%</option><option value=100 selected>100%</option><option value=115>115%</option><option value=130>130%</option><option value=150>150%</option></select></label></nav>
+<div id=canvasEditActions class=zoom role=group aria-label="Mask and output tools" hidden>
+<button id=saveMask>Save mask</button><button id=loadMask title="Open or drop a reusable PNG mask">Load mask</button><input type=file id=maskFile accept="image/png" hidden>
+<div class=canvas-amount><label id=setting for=amount></label> <output id=value for=amount></output><input type=range min=0 max=256 id=amount aria-describedby=amountHelp><small id=amountHelp></small></div>
+<button id=extendCanvas disabled>Extend canvas</button><button id=revertCanvas hidden>Revert extension</button><button id=save disabled></button></div>
+<div id=stage title="Wheel over the image to zoom. Alt + wheel scrolls the workspace."><div id=quick><div class=quick-actions>
+<button id=fold class=canvas-icon type=button title="Collapse toolbar" aria-label="Collapse toolbar" aria-expanded=true><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button>
+<button id=qfull class=canvas-icon type=button title="Canvas full screen (F)" aria-label="Canvas full screen (F)" aria-pressed=false><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg></button>
+<button id=qminus class=canvas-icon type=button title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l4 4M6 11h8m4 0a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg></button>
+<button id=qfit class=canvas-icon type=button title="Fit image and recenter (0)" aria-label="Fit image and recenter (0)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4H3v16h3m12-16h3v16h-3"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg></button>
+<button id=qplus class=canvas-icon type=button title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l4 4M6 11h8m-4-4v8m8-4a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg></button>
+<button id=clearCanvas class=canvas-icon type=button title="Clear canvas" aria-label="Clear canvas" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6"/></svg></button>
+<button id=saveCanvas class=canvas-icon type=button title="Save PNG" aria-label="Save PNG" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h13l4 4v14H3V4a1 1 0 0 1 1-1Zm3 0v6h10V3M7 21v-8h10v8M14 5v2"/></svg></button>
+<button id=qpaint class=canvas-icon type=button title="Paint" aria-label="Paint"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 14 21 5a2 2 0 0 0-3-3l-8 9m0 0 3 3m-3-3c-3-1-5 1-5 4 0 2-1 3-2 4 4 1 9 0 10-5"/></svg></button>
+<button id=qerase class=canvas-icon type=button title="Erase" aria-label="Erase"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20 3 15a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H8Zm-2-11 10 8m-3 3h8"/></svg></button>
+<button id=qundo title="Undo stroke">↶</button>
+<button id=qredo title="Redo stroke">↷</button>
+</div><div id=quickBody><div id=sketchInk hidden>
+ <label>Brush <select id=sketchTool><option value=solid>Solid</option><option value=spray>Spray</option><option value=smudge>Smudge</option></select></label>
+ <label>Color <input id=sketchColor type=color value="#202024"></label>
+ <label>Softness <output id=sketchSoftnessValue>0%</output><input id=sketchSoftness type=range min=0 max=100 value=0></label>
+</div><div id=quickText>Brush width &nbsp;<output id=qdiam></output></div>
+<input id=qsize aria-label="Brush width" type=range min=1 max=500></div></div><button type=button id=empty></button><input id=canvasImageFile type=file accept="image/png,image/jpeg,image/webp" hidden><div id=emptyView class=empty-view hidden></div><div id=dropHint hidden></div><div id=dropError role=alert hidden></div><canvas id=view hidden></canvas><div id=ring hidden></div>
+<div id=previewNav role=group aria-label="Candidate navigation" hidden>
+ <button id=previewPrev type=button aria-label="Previous candidate" aria-keyshortcuts="ArrowLeft" title="Previous candidate (←)">&#8249;</button>
+ <button id=previewNext type=button aria-label="Next candidate" aria-keyshortcuts="ArrowRight" title="Next candidate (→)">&#8250;</button>
+</div></div>
+<div id=canvasResize class=resize-handle role=separator tabindex=0 aria-label="Canvas height" aria-controls=stage aria-orientation=horizontal title="Drag to resize canvas height. Double-click to fill the window."></div>
+<div class=zoom><button id=minus aria-label="Zoom out">−</button><small id=percent></small><button id=plus aria-label="Zoom in">+</button><button id=fit>Fit</button><button id=actual>100%</button><button id=hand>Pan</button></div><div id=creationActions class=zoom role=group aria-label="Selected image actions" hidden><small id=archiveStatus role=status></small></div><footer id=hint></footer></article>
+<div id=sidebarResize class=resize-handle role=separator tabindex=0 aria-label="Sidebar width" aria-controls=sidebar aria-orientation=vertical title="Drag to resize the canvas and sidebar"></div>
+<aside id=sidebar><div id=tabs class=row><button id=creation>Text to image</button><button id=generation class=active>Inpaint</button><button id=img2img>Image to image</button><button id=hires>Extras</button><button id=gptImages>GPT images</button><button id=chat>Handoff</button><button id=appSettings>Settings</button></div><div id=sectionActions class=row role=group aria-label="Control sections" hidden><button id=collapseSections type=button>Collapse all</button><button id=expandSections type=button>Expand all</button></div>
+<div id=gptImageActions class="workflow-primary gpt-image-actions" hidden><button id=sunburstRun type=submit form=sunburstForm disabled>Generate image (paid)</button><small id=sunburstStatus role=status></small></div>
+<div id=gptImagesPane hidden>
+<section id=files aria-label="GPT image inputs"></section>
+<div class=gpt-references id=gptReferences></div>
+<small>Use the canvas brush to mask the primary reference or choose Mask reference on an additional image. Chat shares a crop when a reference has a mask and image sharing is enabled.</small>
+<small id=status role=status></small>
+<form id=sunburstForm>
+<h3>OpenAI image generation</h3>
+<label class=gpt-intent>Mode <select id=gptImageIntent><option value=create>Create image</option><option value=whole-edit>Edit whole image</option><option value=edit>Inpaint target</option></select></label>
+<small id=sunburstModeHint></small>
+<label for=sunburstPrompt>Generation prompt</label>
+<textarea id=sunburstPrompt rows=3 maxlength=12000 aria-describedby=gptPromptHelp required></textarea>
+<small id=gptPromptHelp>For best results, describe what you want in GPT chat and ask it to draft your generation prompt.</small>
+<label class=gpt-intent>Image model <select id=imageModel></select></label>
+<div class=row>
+<label class=gpt-intent>Quality <select id=sunburstQuality></select></label>
+<label id=imageComplexityLabel class=gpt-intent>Complexity <select id=imageComplexity><option value=default>Model default</option><option value=low>Low</option><option value=medium>Medium</option><option value=high>High</option></select></label>
+</div>
+<label class=gpt-intent>Output background <select id=imageBackground><option value=auto>Automatic</option><option value=opaque>Opaque</option><option value=transparent>Transparent</option></select></label>
+<label class=gpt-intent>Output size <select id=imageSize><option value=auto>Automatic</option><option value=1024x1024>1024 × 1024</option><option value=1536x1024>1536 × 1024</option><option value=1024x1536>1024 × 1536</option><option value=2048x2048>2048 × 2048</option><option value=3840x2160>3840 × 2160</option><option value=2160x3840>2160 × 3840</option><option value=custom>Custom dimensions</option></select></label>
+<div class=row id=imageCustomSize hidden>
+<label class=gpt-intent>Width (px) <input id=imageWidth type=number min=16 max=3840 step=16 value=1536 disabled required></label>
+<label class=gpt-intent>Height (px) <input id=imageHeight type=number min=16 max=3840 step=16 value=1024 disabled required></label>
+</div>
+<small id=imageSizeHint aria-live=polite></small>
+</form>
+<section id=sunburstResult hidden aria-label="Sunburst result">
+<button id=inspectSunburst type=button aria-label="Inspect generated image"><img id=sunburstPreview alt="Generated image"></button>
+<div class=row><button id=sunburstUse type=button></button><a id=sunburstDownload download=sunburst.png>Download PNG</a></div>
+</section>
+<div class=gpt-export-tools><div id=gptEditInputs hidden>
+<label class=gpt-intent>Send to GPT <select id=gptEditScope><option value=crop>Mask crop with context</option><option value=full>Full image</option></select></label>
+<label id=gptPaddingLabel>Context padding (px) <input id=gptPadding type=number min=0 max=4096 step=1 value=128></label>
+<small id=gptEditSize aria-live=polite></small>
+<div class=workflow-tools><button id=gptEditSource type=button>Save edit image PNG</button><button id=guide type=button>Save target guide PNG</button></div>
+</div><div class=workflow-tools><button id=referenceOut type=button>Save reference crop PNG</button></div></div>
+<dialog id=gptAlignDialog aria-labelledby=gptAlignTitle>
+<h3 id=gptAlignTitle>Align edited candidate</h3>
+<p id=gptAlignSize></p>
+<p>Drag to line up the candidate. Choose Alignment to see the editable area in mint, or Composite to review the result.</p>
+<div class=zoom aria-label="Review canvas controls"><button id=gptZoomOut type=button aria-label="Zoom out">−</button><output id=gptZoomValue></output><button id=gptZoomIn type=button aria-label="Zoom in">+</button><button id=gptZoomFit type=button>Fit</button><button id=gptZoomActual type=button>100%</button></div>
+<div id=gptAlignPreview tabindex=0 aria-label="Edit review canvas. Scroll to zoom and right-drag to pan."><div id=gptAlignScene><canvas id=gptAlignBase aria-label="Review image"></canvas><canvas id=gptAlignOverlay aria-label="Candidate overlay"></canvas></div><div id=gptBrushRing hidden></div></div>
+<div class=row>
+<label>X offset <input id=gptAlignX type=number step=1 value=0 required></label>
+<label>Y offset <input id=gptAlignY type=number step=1 value=0 required></label>
+<label>Scale (%) <input id=gptAlignScale type=number min=1 max=10000 step=any value=100 required></label>
+</div>
+<div class=row>
+<label class=gpt-intent>Preview <select id=gptAlignView><option value=composite>Composite</option><option value=alignment>Alignment</option><option value=cleanup>Cleanup mask</option><option value=candidate>Candidate layer</option><option value=original>Original layer</option></select></label>
+<label>Expand edit mask (px) <input id=gptMaskGrow type=number min=0 max=256 step=1 value=0 required></label>
+</div>
+<div class=row>
+<label class=gpt-intent>Transparent pixels <select id=gptAlphaMode><option value=original>Show original</option><option value=fill>Clean with a color</option><option value=plate>Use a clean background PNG</option><option value=keep>Keep transparency</option></select></label>
+<label id=gptFillColorLabel>Cleanup color <input id=gptFillColor type=color value="#ffffff"></label>
+<label id=gptCleanPlateLabel hidden>Background PNG <input id=gptCleanPlate type=file accept=image/png></label>
+</div>
+<div class=row>
+<label class=gpt-intent>Preview tool <select id=gptLayerTool><option value=align>Move candidate</option><option value=clean>Paint cleanup</option><option value=erase-clean>Erase cleanup</option><option value=restore>Restore original</option><option value=reveal>Reveal candidate</option><option value=mask-candidate>Hide candidate pixels</option><option value=unmask-candidate>Show candidate pixels</option><option value=draw-original>Sketch on original</option><option value=erase-original>Erase original sketch</option><option value=draw-candidate>Sketch on candidate</option><option value=erase-candidate>Erase candidate sketch</option></select></label>
+<label id=gptLayerBrushLabel hidden>Brush diameter (px) <input id=gptLayerBrush type=number min=1 max=512 step=1 value=32></label>
+<label id=gptLayerColorLabel hidden>Sketch color <input id=gptLayerColor type=color value="#97efce"></label>
+<button id=gptResetLayerMasks type=button>Reset brush edits</button>
+</div>
+<small>Paint or erase where the cleanup color or background PNG goes. Restore original hides both the candidate and cleanup under the brush. Brush edits stay inside the expanded mask.</small>
+<small id=gptMaskNotice></small>
+<small id=gptAlignStatus role=status></small>
+<div class=row><button id=gptAlignReset type=button>Reset alignment</button><button id=gptAlignCancel type=button>Cancel</button><button id=gptAlignApply type=button>Apply reviewed edit</button></div>
+</dialog>
+<p id=gptCandidateHint>Load the returned PNG under Edited candidate to blend it into the current base through the mask.</p></div>
+<div id=chatPane hidden><h3>Local commands</h3><small>Apply a setting yourself or paste one from ChatGPT. Try /zoom 200, /brush 25, /feather 8 or /padding 12.</small>
+<input id=command aria-label="Local command" placeholder="/zoom 200"><button id=apply>Apply command</button></div>
+<div id=generationPane></div>
+<div id=creationPane hidden></div>
+<div id=img2imgPane hidden></div>
+<div id=hiresPane hidden></div>
+<div id=appSettingsPane hidden></div>
+<div id=settingsResize class=resize-handle role=separator tabindex=0 aria-label="Settings card height" aria-controls=sidebar aria-orientation=horizontal title="Drag to resize settings. Double-click to reset."></div>
+</aside></div>
+<dialog id=extendCanvasDialog aria-labelledby=extendCanvasTitle>
+ <form id=extendCanvasForm>
+  <h2 id=extendCanvasTitle>Extend canvas</h2>
+  <div class=extend-fields>
+   <label>Left (px)<input name=left type=number min=0 max=4096 value=0 required></label>
+   <label>Right (px)<input name=right type=number min=0 max=4096 value=0 required></label>
+   <label>Top (px)<input name=top type=number min=0 max=4096 value=0 required></label>
+   <label>Bottom (px)<input name=bottom type=number min=0 max=4096 value=0 required></label>
+   <label>Editable overlap (px)<input name=overlap type=number min=0 max=4096 value=0 required></label>
+  </div>
+  <div class=extend-diagram aria-hidden=true><div id=extendCanvasDiagram><i></i></div></div>
+  <small id=extendCanvasInfo role=status></small>
+  <small>New space is masked automatically. Overlap allows Forge to blend into the original image.</small>
+  <div class=row><button id=cancelCanvasExtension type=button>Cancel</button><button id=commitCanvasExtension disabled>Extend and mask</button></div>
+ </form>
+</dialog>
+<dialog id=outputInspector aria-labelledby=outputInspectorTitle>
+ <header><h2 id=outputInspectorTitle>Inspect generated image</h2><form method=dialog><button>Close</button></form></header>
+ <div class=zoom><button id=inspectMinus type=button aria-label="Zoom out">−</button><output id=inspectPercent></output><button id=inspectPlus type=button aria-label="Zoom in">+</button><button id=inspectFit type=button>Fit</button><button id=inspectActual type=button>100%</button><button id=inspectSave type=button>Save PNG</button></div>
+ <div id=inspectStage tabindex=0 aria-label="Generated image. Scroll to zoom and drag to pan."><img id=inspectImage alt="Generated image at full resolution" draggable=false></div>
+</dialog>
+<div id=outputContext hidden><button id=contextSave type=button>Save image as PNG…</button></div>
+<dialog id=imageLibraryDialog aria-labelledby=image-library-title></dialog>
+<dialog id=shortcutGuide aria-labelledby=shortcutTitle>
+ <form method=dialog><h2 id=shortcutTitle>Editor shortcuts</h2><button autofocus>Close</button></form>
+ <dl>
+  <dt><kbd>F</kbd></dt><dd>Toggle canvas full screen</dd>
+  <dt><kbd>T</kbd></dt><dd>Toggle canvas tools in full screen</dd>
+  <dt>Mouse wheel or <kbd>+</kbd> / <kbd>−</kbd></dt><dd>Zoom</dd>
+  <dt><kbd>0</kbd> / <kbd>1</kbd></dt><dd>Fit and recenter / actual size</dd>
+  <dt>Right-drag or <kbd>Space</kbd> + drag</dt><dd>Pan</dd>
+  <dt><kbd>H</kbd></dt><dd>Toggle Pan tool</dd>
+  <dt><kbd>←</kbd> / <kbd>→</kbd> in Candidate Preview</dt><dd>Previous / next candidate</dd>
+  <dt>Arrow keys or <kbd>Shift</kbd> + arrows</dt><dd>Pan. Hold Shift to pan horizontally in Candidate Preview.</dd>
+  <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + wheel</dt><dd>Adjust brush diameter</dd>
+  <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd>Undo stroke</dd>
+  <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></dt><dd>Redo stroke</dd>
+  <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>X</kbd></dt><dd>Clear the active mask or sketch (undoable)</dd>
+ </dl>
+</dialog>
+</main>
+<script type="module" src="/editor/ui.js"></script>
+</html>

@@ -1,0 +1,12 @@
+/.publish/
+/node_modules/
+/.env
+/.env.*
+*.pem
+*.key
+/outputs/
+/runtime/
+/Patchbrush.settings.json
+/Patchbrush.local.json
+/.patchbrush-local-*.tmp
+/.patchbrush-settings-*.tmp
