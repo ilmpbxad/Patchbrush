@@ -127,8 +127,8 @@ function validChat(body) {
   messages.at(-1)?.role === 'user' && messages.every(message => message &&
    ['user','assistant'].includes(message.role) && typeof message.text === 'string' && message.text.length <= 12000) &&
   context && typeof context === 'object' && JSON.stringify(context).length <= 100000 &&
-  Array.isArray(images) && images.length <= 8 && images.every(image => image &&
-   (['Base','Reference','Edit crop','Crop guide','Target mask','Reference mask','Output','Created candidate','Inpaint candidate','Starting image'].includes(image.label)||/^Reference [1-6]$/.test(image.label)) &&
+  Array.isArray(images) && images.length <= 9 && images.every(image => image &&
+   (['Main canvas','Base','Reference','Edit crop','Crop guide','Target mask','Reference mask','Output','Created candidate','Inpaint candidate','Starting image'].includes(image.label)||/^Reference [1-6]$/.test(image.label)) &&
    typeof image.url === 'string' && image.url.length <= 2_500_000 && /^data:image\/jpeg;base64,\/9j\//.test(image.url))
 }
 

@@ -1,3 +1,5 @@
+import { bounds } from './pixels.js'
+
 export const defaultImageModel='gpt-image-2.5-sunburst'
 export const imageModels=Object.freeze({
  'gpt-image-2.6-sunburst':{label:'GPT Image 2.6 Sunburst',advanced:true},
@@ -22,6 +24,35 @@ export function validImageSize(size){
   Math.max(width,height)<=3*Math.min(width,height)&&pixels>=655360&&pixels<=8294400
 }
 
+// Standard Images API rates in USD per million tokens, December 2026.
+const imageRates={textInput:5,imageInput:8,imageOutput:30}
+const squareOutputTokens={
+ 'gpt-image-2':{low:272,medium:1056,high:4160},
+ '2.5':{low:196,medium:439,high:1756,xhigh:3122,max:7024},
+ '2.6':{low:824,medium:1449,high:1756,xhigh:3122,max:7024},
+}
+const dollars=(tokens,rate)=>tokens*rate/1_000_000
+export function imageOutputEstimate(model,size,quality){
+ if(!validImageSize(size)||!Object.hasOwn(imageModels,model))return null
+ const tiers=squareOutputTokens[model==='gpt-image-2'?model:model.split('-')[2]]
+ const [width,height]=(size==='auto'?'1024x1024':size).split('x').map(Number)
+ // Scale square-image examples by pixel area for a rough output-only estimate.
+ const scale=width*height/(1024*1024)
+ const counts=(quality==='auto'?[tiers.low,tiers.max??tiers.high]:[tiers[quality]]).map(count=>Math.ceil(count*scale))
+ if(counts.some(count=>!Number.isFinite(count)))return null
+ return {tokens:counts,usd:counts.map(count=>dollars(count,imageRates.imageOutput))}
+}
+export function imageUsageEstimate(usage){
+ const text=usage?.input_tokens_details?.text_tokens
+ const images=usage?.input_tokens_details?.image_tokens
+ const output=usage?.output_tokens_details?.image_tokens??usage?.output_tokens
+ const total=usage?.total_tokens
+ const valid=value=>Number.isSafeInteger(value)&&value>=0
+ if(![text,images,output,total].some(valid))return null
+ const usd=[text,images,output].every(valid)?dollars(text,imageRates.textInput)+dollars(images,imageRates.imageInput)+dollars(output,imageRates.imageOutput):null
+ return {text,images,output,total,usd}
+}
+
 const maxExtraReferences=5
 const accepted=/\.(png|jpe?g|webp)$/i
 
@@ -36,7 +67,7 @@ async function imagePreview(file){
   context.fillStyle='#fff'
   context.fillRect(0,0,canvas.width,canvas.height)
   context.drawImage(bitmap,0,0,canvas.width,canvas.height)
-  return canvas.toDataURL('image/jpeg',.85)
+  return {url:canvas.toDataURL('image/jpeg',.85),w:bitmap.width,h:bitmap.height}
  }finally{bitmap.close()}
 }
 
@@ -95,17 +126,22 @@ export function connectImageReferences(panel,{edit,remove,openPrimary,replacePri
   list.replaceChildren(...cards)
   refreshMasks()
  }
+ function referenceDimensions(state,original){
+  const crop=state&&bounds(state)
+  const {w,h}=crop??original
+  return (crop?'Masked crop':'Whole image')+' · '+w+' × '+h+' px'
+ }
  function refreshMasks(){
   const primaryScope=list.querySelector('[data-primary-scope]')
-  if(primaryScope)primaryScope.textContent=primary?.state.mask.includes(1)?'Masked crop':'Whole image'
+  if(primaryScope&&primary)primaryScope.textContent=referenceDimensions(primary.state,primary.state)
   for(const [index,reference] of references.entries()){
    const label=list.querySelector('[data-reference-scope="'+index+'"]')
-   if(label)label.textContent=reference.state?.mask.includes(1)?'Masked crop':'Whole image'
+   if(label)label.textContent=referenceDimensions(reference.state,reference)
   }
  }
  add.onclick=()=>input.click()
  async function addFiles(files){
-  if(adding)return
+  if(adding)return 0
   const rejected=[]
   let added=0
   adding=true;render()
@@ -113,12 +149,13 @@ export function connectImageReferences(panel,{edit,remove,openPrimary,replacePri
    if(references.length>=maxExtraReferences){rejected.push('Additional reference limit reached.');break}
    if(!accepted.test(file.name)){rejected.push('Skipped '+file.name+'. Choose a PNG, JPEG or WebP.');continue}
    try{
-    references=[...references,{file,name:file.name,url:await imagePreview(file)}]
+    references=[...references,{file,name:file.name,...await imagePreview(file)}]
     added++
    }catch{rejected.push('Could not read '+file.name+'.')}
   }
   adding=false;render()
   message.textContent=[added?'Added '+added+' '+(added===1?'reference.':'references.'):'',...rejected].join(' ')
+  return added
  }
  input.onchange=()=>{const files=Array.from(input.files);input.value='';return addFiles(files)}
  render()

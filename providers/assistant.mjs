@@ -51,11 +51,12 @@ function normalizeWholeImageEdit(commands){
 
 export async function chat({ messages, context, images, model, source }) {
  const input = messages.map(({ role, text }) => ({ role, content: text }))
- const content = [{ type:'input_text', text:'Current editor state: ' + JSON.stringify(context) }]
+ const latest=input.at(-1)
+ const content = [{type:'input_text',text:latest.content}, { type:'input_text', text:'Current editor state: ' + JSON.stringify(context) }]
  for (const { label, url } of images) {
   content.push({ type:'input_text', text:label }, { type:'input_image', image_url:url, detail:'high' })
  }
- input.splice(input.length-1,0,{role:'user',content})
+ latest.content=content
  const payload = {
   model,
   instructions, input, store:false,

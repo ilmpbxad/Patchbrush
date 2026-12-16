@@ -55,16 +55,18 @@
 <label id=imageComplexityLabel class=gpt-intent>Complexity <select id=imageComplexity><option value=default>Model default</option><option value=low>Low</option><option value=medium>Medium</option><option value=high>High</option></select></label>
 </div>
 <label class=gpt-intent>Output background <select id=imageBackground><option value=auto>Automatic</option><option value=opaque>Opaque</option><option value=transparent>Transparent</option></select></label>
-<label class=gpt-intent>Output size <select id=imageSize><option value=auto>Automatic</option><option value=1024x1024>1024 × 1024</option><option value=1536x1024>1536 × 1024</option><option value=1024x1536>1024 × 1536</option><option value=2048x2048>2048 × 2048</option><option value=3840x2160>3840 × 2160</option><option value=2160x3840>2160 × 3840</option><option value=custom>Custom dimensions</option></select></label>
+<label class=gpt-intent>Output size <select id=imageSize><option value=match hidden>Match input dimensions</option><option value=auto selected>Automatic</option><option value=1024x1024>1024 × 1024</option><option value=1536x1024>1536 × 1024</option><option value=1024x1536>1024 × 1536</option><option value=2048x2048>2048 × 2048</option><option value=3840x2160>3840 × 2160</option><option value=2160x3840>2160 × 3840</option><option value=custom>Custom dimensions</option></select></label>
 <div class=row id=imageCustomSize hidden>
 <label class=gpt-intent>Width (px) <input id=imageWidth type=number min=16 max=3840 step=16 value=1536 disabled required></label>
 <label class=gpt-intent>Height (px) <input id=imageHeight type=number min=16 max=3840 step=16 value=1024 disabled required></label>
 </div>
 <small id=imageSizeHint aria-live=polite></small>
+<small id=gptTargetDimensions aria-live=polite></small>
+<small id=sunburstEstimate aria-live=polite></small>
 </form>
 <section id=sunburstResult hidden aria-label="Sunburst result">
 <button id=inspectSunburst type=button aria-label="Inspect generated image"><img id=sunburstPreview alt="Generated image"></button>
-<div class=row><button id=sunburstUse type=button></button><a id=sunburstDownload download=sunburst.png>Download PNG</a></div>
+<div><small id=sunburstDimensions aria-live=polite></small><small id=sunburstUsage role=status></small><div class=workflow-tools><button id=sunburstUse type=button></button><button id=sunburstReference type=button>Use as reference</button><button id=sunburstDownload type=button>Save PNG</button></div><small id=sunburstReferenceStatus role=status></small></div>
 </section>
 <div class=gpt-export-tools><div id=gptEditInputs hidden>
 <label class=gpt-intent>Send to GPT <select id=gptEditScope><option value=crop>Mask crop with context</option><option value=full>Full image</option></select></label>

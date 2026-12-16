@@ -3,7 +3,7 @@ import { decodePNG, png } from './png.js'
 import { blend, bounds, crop, extendCanvas, extensionGeometry, growMaskWithin, inpaintMask, paintSketchPixel, placeCrop, polygonMask, renderReviewLayer, solidMaskBackdrop, strokeSketch } from './pixels.js'
 import { connectGeneration } from './generation.js'
 import { connectCreation } from './creation.js'
-import { connectImageReferences, defaultImageModel, imageModels, imageQualities, imageSizeRules, validImageSize } from './gpt-images.js'
+import { connectImageReferences, defaultImageModel, imageModels, imageQualities, imageSizeRules, validImageSize, imageOutputEstimate, imageUsageEstimate } from './gpt-images.js'
 import { connectAssistant } from './assistant.js'
 import { parseImageRecipe, planRecipe, pngRecipe } from './image-recipe.js'
 import { connectImageLibrary } from './image-library.js'
@@ -720,13 +720,23 @@ function gptRegion(target){
 function refreshGptEditSize(){
  const target=states[0],cropping=gptScope.value==='crop'
  const region=cropping?gptRegion(target):target.data?target:null
+ const size=image=>image.w+' × '+image.h+' px'
+ $('gptTargetDimensions').hidden=gptIntent.value==='create'
+ $('gptTargetDimensions').textContent=!target.data?'Target input: no image loaded':gptIntent.value==='edit'&&cropping?
+  'Original target: '+size(target)+' · Crop to send: '+(region?size(region):'paint a mask to calculate'):
+  'Target input: '+size(target)
  $('gptPaddingLabel').hidden=!cropping
  $('gptEditSize').textContent=region?region.w+' × '+region.h+' px':cropping?'Load a target and paint a mask to prepare a crop.':'Load a target image.'
+ updateImageSize()
 }
 gptScope.onchange=refreshGptIntent
 gptPadding.oninput=refreshGptEditSize
 function refreshGptIntent(){
  const creating=gptIntent.value==='create',inpainting=gptIntent.value==='edit'
+ const match=sizeSelect.querySelector('[value=match]')
+ if(!creating&&match.hidden)sizeSelect.value='match'
+ else if(creating&&sizeSelect.value==='match')sizeSelect.value='auto'
+ match.hidden=match.disabled=creating
  $('gptEditInputs').hidden=!inpainting
  $('gptImagesPane').setAttribute('data-sunburst-mode',gptIntent.value)
  $('sunburstModeHint').textContent=creating?'Generate a new image from your prompt. References are optional.':inpainting?'Paint a mask over the part of the target you want to change.':'Edit the entire target image. References are optional.'
@@ -738,17 +748,15 @@ gptIntent.onchange=()=>{
  refreshGptIntent()
  if(sunburstConfigured&&!sunburstRunning)sunburstStatus.textContent=''
 }
-refreshGptIntent()
 async function downloadPNG(data,w,h,name,recipe){
  try{
- downloadBlob(await png(data,w,h,recipe),'patchbrush-'+name+'.png')
- return true
+ return await saveOutputImage({data,w,h,recipe},'patchbrush-'+name)
  }catch(e){$('msg').textContent='PNG export failed. '+e.message}
 }
 function uniqueOutputName(name){
  return name.replace(/\.png$/i,'')+'-'+crypto.randomUUID()+'.png'
 }
-async function saveOutputImage(image,name,chooseLocation=false){
+async function saveOutputImage(image,name,chooseLocation=true){
  const suggestedName=uniqueOutputName(name)
  let handle
  if(chooseLocation&&typeof window.showSaveFilePicker==='function'){
@@ -758,17 +766,18 @@ async function saveOutputImage(image,name,chooseLocation=false){
     types:[{description:'PNG image',accept:{'image/png':['.png']}}],
    })
   }catch(error){
-   if(error.name==='AbortError')return
+   if(error.name==='AbortError')return false
    throw error
   }
  }
  const source=typeof image==='function'?image():image
  const blob=source instanceof File?source:await png(source.data,source.w,source.h,source.recipe)
- if(!handle){downloadBlob(blob,suggestedName);return}
+ if(!handle){downloadBlob(blob,suggestedName);return true}
  const writable=await handle.createWritable()
  try{
   await writable.write(blob)
   await writable.close()
+  return true
  }catch(error){
   await writable.abort().catch(()=>{})
   throw error
@@ -856,15 +865,50 @@ function updateServiceStatus(){
 const imageModel=$('imageModel'),qualitySelect=$('sunburstQuality'),complexitySelect=$('imageComplexity')
 const backgroundSelect=$('imageBackground')
 const sizeSelect=$('imageSize'),widthInput=$('imageWidth'),heightInput=$('imageHeight')
-const sizeValue=()=>sizeSelect.value==='custom'?widthInput.value+'x'+heightInput.value:sizeSelect.value||'auto'
+function matchImageSize(){
+ const target=states[0]
+ if(!target.data||gptIntent.value==='create')return null
+ const input=gptIntent.value==='edit'&&gptScope.value==='crop'?gptRegion(target):target
+ return input?input.w+'x'+input.h:null
+}
+function sizeValue(){
+ if(sizeSelect.value==='custom')return widthInput.value+'x'+heightInput.value
+ if(sizeSelect.value==='match'){
+  const match=matchImageSize()
+  return validImageSize(match)?match:'auto'
+ }
+ return sizeSelect.value||'auto'
+}
+const formatImageCost=usd=>usd.toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:usd<.01?4:3,maximumFractionDigits:usd<.01?4:3})
+function updateImageEstimate(size){
+ const estimate=imageOutputEstimate(imageModel.value,size,qualitySelect.value)
+ $('sunburstEstimate').textContent=estimate?'Rough output estimate: '+estimate.usd.map(formatImageCost).join('–')+' USD · '+
+  estimate.tokens.map(count=>count.toLocaleString()).join('–')+' image tokens'+(size==='auto'?' at 1024 × 1024 as an example':'')+'. Prompt and reference inputs cost extra.':
+  'Select a valid size and quality to estimate image output cost.'
+}
+function renderImageUsage(usage){
+ const counts=imageUsageEstimate(usage)
+ const items=counts&&[[counts.text,'text input'],[counts.images,'image input'],[counts.output,'image output'],[counts.total,'total']]
+ $('sunburstUsage').textContent=counts?
+  [counts.usd===null?'Cost unavailable':'Estimated cost from reported usage: '+formatImageCost(counts.usd)+' USD',
+   ...items.filter(([count])=>Number.isSafeInteger(count)&&count>=0).map(([count,label])=>count.toLocaleString()+' '+label+' tokens')].join(' · '):
+  'OpenAI did not report token usage for this result.'
+}
 function updateImageSize(){
  const custom=sizeSelect.value==='custom',size=sizeValue()
  $('imageCustomSize').hidden=!custom
  widthInput.disabled=heightInput.disabled=!custom
  const experimental=imageModels[imageModel.value]?.experimentalLarge&&size!=='auto'&&
   size.split('x').map(Number).reduce((width,height)=>width*height)>2560*1440
+ const matching=sizeSelect.value==='match',match=matching?matchImageSize():null
+ const dimensions=value=>value.replace('x',' × ')+' px'
+ const largeSizeHint='This size is experimental on GPT Image 2.5. Use GPT Image 2.6 for large outputs.'
  $('imageSizeHint').textContent=!validImageSize(size)?imageSizeRules:
-  experimental?'This size is experimental on GPT Image 2.5.':custom?size.replace('x',' × ')+' px':''
+  matching&&!match?'Load the edit input to check whether its dimensions can be matched.':
+  matching&&size==='auto'?'Sunburst cannot be asked for exactly '+dimensions(match)+' at this size. It will choose the output dimensions automatically.':
+  matching?'Requesting '+dimensions(size)+' to match the edit input.'+(experimental?' '+largeSizeHint:''):
+  experimental?largeSizeHint:custom?dimensions(size):''
+ updateImageEstimate(size)
  $('sunburstRun').disabled=!sunburstConfigured||sunburstRunning||!validImageSize(size)
 }
 function updateImageModel(){
@@ -886,7 +930,8 @@ function setImageSize(size){
 imageModel.replaceChildren(...Object.entries(imageModels).map(([value,{label}])=>new Option(label,value)))
 imageModel.value=defaultImageModel
 imageModel.onchange=updateImageModel
-sizeSelect.onchange=widthInput.oninput=heightInput.oninput=updateImageSize
+sizeSelect.onchange=qualitySelect.onchange=widthInput.oninput=heightInput.oninput=updateImageSize
+refreshGptIntent()
 updateImageModel()
 async function checkSunburst(){
  if(sunburstRunning)return
@@ -937,6 +982,8 @@ $('sunburstForm').onsubmit=async event=>{
   return
  }
  const prepared=region?{region,data:target.data,mask:target.mask.slice()}:null
+ const sent=region??(wholeEdit?target:null)
+ const sentSize=sent?{w:sent.w,h:sent.h,crop:inpainting&&gptScope.value==='crop'}:null
  const images=[]
  if(region)images.push(imageDataUrl({...region,data:crop(target,region)}))
  else if(wholeEdit)images.push(imageDataUrl(target))
@@ -971,8 +1018,13 @@ $('sunburstForm').onsubmit=async event=>{
   if(sunburstResult)URL.revokeObjectURL(sunburstResult.url)
   sunburstResult={prepared,image,file,url}
   $('sunburstPreview').src=url
-  $('sunburstDownload').href=url
-  $('sunburstDownload').download=file.name
+  const requested=size==='auto'?'Automatic':size.replace('x',' × ')+' px'
+  const resized=sentSize&&(sentSize.w!==image.w||sentSize.h!==image.h)
+  const mismatch=size!=='auto'&&size!==image.w+'x'+image.h
+  $('sunburstDimensions').textContent=[sentSize?'Sent '+(sentSize.crop?'crop':'target')+': '+sentSize.w+' × '+sentSize.h+' px':null,
+   'Requested: '+requested,'Returned: '+image.w+' × '+image.h+' px',resized?'Returned size differs from the input.':null,mismatch?'Returned size differs from the requested size.':null].filter(Boolean).join(' · ')
+  renderImageUsage(result.usage)
+  $('sunburstReferenceStatus').textContent=''
   $('sunburstUse').textContent=prepared?'Align candidate':'Use as target'
   $('sunburstResult').hidden=false
   sunburstStatus.textContent=imageModels[model].label+' returned '+image.w+' × '+image.h+' px.'+(result.warning?' '+result.warning:'')
@@ -982,6 +1034,24 @@ $('sunburstForm').onsubmit=async event=>{
   sunburstRunning=false
   updateImageSize()
  }
+}
+$('sunburstReference').onclick=async()=>{
+ const file=sunburstResult?.file
+ if(!file)return
+ const button=$('sunburstReference'),status=$('sunburstReferenceStatus')
+ if(gptReferences.list().some(reference=>reference.file===file)){
+  status.textContent='This result is already in your references.'
+  return
+ }
+ button.disabled=true
+ try{
+  const added=await gptReferences.addFiles([file])
+  if(sunburstResult?.file===file)status.textContent=added?'Added to references.':'Could not add the reference. Check the reference list for details.'
+ }finally{button.disabled=false}
+}
+$('sunburstDownload').onclick=()=>{
+ const file=sunburstResult?.file
+ if(file)return saveOutputImage(file,file.name).catch(error=>fileError(error.message))
 }
 const inspector=$('outputInspector'),inspectStage=$('inspectStage'),inspectImage=$('inspectImage')
 let inspection,inspectionDrag
@@ -1025,7 +1095,7 @@ $('inspectFit').onclick=()=>{if(inspection){Object.assign(inspection,{fit:true,x
 $('inspectActual').onclick=()=>{if(inspection){Object.assign(inspection,{fit:false,zoom:1,x:0,y:0});layoutInspection()}}
 $('inspectPlus').onclick=()=>inspectionZoom(1.25)
 $('inspectMinus').onclick=()=>inspectionZoom(.8)
-function saveInspected(chooseLocation=false){
+function saveInspected(chooseLocation=true){
  const file=inspection?.result.file
  if(file)return saveOutputImage(file,file.name,chooseLocation)
 }
@@ -1658,7 +1728,7 @@ function getCreation(key='create'){
    render.carry=null;render.frame={image,label,index,count}
    if(canvasView===key)select(0,key)
   },
-  download: file => downloadBlob(file,file.name),
+  download: file => saveOutputImage(file,file.name).catch(error=>fileError(error.message)),
   useBase: async file => {
    if(await slots[0].load(file))tab('generation')
   },
@@ -1931,10 +2001,13 @@ function assistantSnapshot(attach, gptImageMode = !$('gptImagesPane').hidden) {
  function image(label, state, pixels) {
   const source = document.createElement('canvas')
   show(source,pixels,state.w,state.h)
+  attachImage(label,source,state.w,state.h)
+ }
+ function attachImage(label,source,width,height){
   const thumbnail = document.createElement('canvas')
-  const scale = Math.min(1,1024/Math.max(state.w,state.h))
-  thumbnail.width = Math.max(1,Math.round(state.w*scale))
-  thumbnail.height = Math.max(1,Math.round(state.h*scale))
+  const scale = Math.min(1,1024/Math.max(width,height))
+  thumbnail.width = Math.max(1,Math.round(width*scale))
+  thumbnail.height = Math.max(1,Math.round(height*scale))
   thumbnail.getContext('2d').drawImage(source,0,0,thumbnail.width,thumbnail.height)
   images.push({label,url:thumbnail.toDataURL('image/jpeg',.85)})
  }
@@ -1949,6 +2022,7 @@ function assistantSnapshot(attach, gptImageMode = !$('gptImagesPane').hidden) {
   image(label,state,pixels)
  }
  const [target,reference] = states
+ if(attach&&!view.hidden&&view.width&&view.height)attachImage('Main canvas',view,view.width,view.height)
  if (attach && target.data && (!gptImageMode||gptIntent.value!=='create')) {
   if(gptImageMode&&gptIntent.value==='edit'&&gptScope.value==='crop'){
    const region=gptRegion(target)

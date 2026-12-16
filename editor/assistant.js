@@ -169,7 +169,7 @@ export function connectAssistant(dialog, editor) {
   control('delete').disabled = control('new').disabled = control('conversations').disabled = Boolean(sending || recording || audioBusy)
  }
 
- function addMessage({role,text,deliveryError}) {
+ function addMessage({role,text,deliveryError,attachments}) {
   const message = document.createElement('article')
   const label = document.createElement('strong')
   const content = document.createElement('p')
@@ -177,6 +177,11 @@ export function connectAssistant(dialog, editor) {
   content.textContent = text
   message.append(label)
   if(text)message.append(content)
+  if(Array.isArray(attachments)){
+   const summary=document.createElement('small')
+   summary.textContent=attachments.length?'Image attachments: '+attachments.join(', '):'No images attached'
+   message.append(summary)
+  }
   if(deliveryError){
    const notice=document.createElement('small')
    notice.textContent='No reply received. '+deliveryError
@@ -225,9 +230,9 @@ export function connectAssistant(dialog, editor) {
  }
  function refreshContext() {
   const shared=shareImages(),context=control('context')
-  const detail=shared?'Your next chat message can include the current target, mask or crop, and applicable references.':
+  const detail=shared?'Your next chat message can include the main canvas, plus applicable masks, crops, and references.':
    'Your next chat message includes text and editor settings only.'
-  context.textContent=shared?'Images included':'Text + settings'
+  context.textContent=shared?'Image sharing on':'Text + settings'
   context.title=detail
   context.setAttribute('aria-label',detail)
  }
@@ -287,6 +292,8 @@ export function connectAssistant(dialog, editor) {
   try {
    await editor.prepare()
    const snapshot = editor.snapshot(attach,imageWorkflow)
+   user.attachments=snapshot.images.map(image=>image.label)
+   render()
    const result = await ask('chat', {
     source, model:control('model').value || '', messages:history, context:snapshot.context, images:snapshot.images,
    })
