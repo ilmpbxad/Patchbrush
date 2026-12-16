@@ -1,3 +1,4 @@
+import { imageEditRecipe } from './gpt-images.js'
 import { commandLabel, startsGeneration, validCommands } from './commands.js'
 
 function canLaunchLocal(commands){
@@ -156,6 +157,7 @@ export function connectAssistant(dialog, editor) {
  }
  const log = control('log')
  const status = control('state')
+ let mainCanvasAttachment=false
  let configured = false, apiConfigured = false, source='api', sending = false, audioBusy = false, recording
 
  function update() {
@@ -292,10 +294,15 @@ export function connectAssistant(dialog, editor) {
   try {
    await editor.prepare()
    const snapshot = editor.snapshot(attach,imageWorkflow)
-   user.attachments=snapshot.images.map(image=>image.label)
+   const canvas=snapshot.images.find(image=>image.label==='Main canvas')
+   // Older running servers accept Base but reject the newer Main canvas label.
+   const shared=mainCanvasAttachment||!canvas?snapshot.images:
+    [canvas,...snapshot.images.filter(image=>image!==canvas&&image.label!=='Base')].slice(0,8)
+   user.attachments=shared.map(image=>image.label)
+   const images=mainCanvasAttachment||!canvas?shared:shared.map(image=>image===canvas?{...image,label:'Base'}:image)
    render()
    const result = await ask('chat', {
-    source, model:control('model').value || '', messages:history, context:snapshot.context, images:snapshot.images,
+    source, model:control('model').value || '', messages:history, context:snapshot.context, images,
    })
    if (!validCommands(result.commands)) throw Error('Invalid editor commands.')
    const response = {role:'assistant',text:result.answer.slice(0,12000)}
@@ -308,17 +315,19 @@ export function connectAssistant(dialog, editor) {
      response.text=[outcome,settings.length?'Applied settings and edits:\\n'+settings.map(label=>'• '+label).join('\\n'):'',response.text].filter(Boolean).join('\\n\\n').slice(0,12000)
     }catch(error){response.text=('Forge job did not start. '+error.message+'\\n\\n'+response.text).slice(0,12000)}
    }else if (!result.rejected&&result.commands.length) {
+    const imageDraft=snapshot.context.gptImages&&result.commands.find(command=>command.type==='editor-text'&&command.field==='sunburst-prompt')
     const promptDraft=result.commands.length===1&&result.commands[0].type==='editor-text'&&result.commands[0].field==='sunburst-prompt'
     const list = document.createElement(promptDraft?'p':'ul')
     if(promptDraft)list.textContent=result.commands[0].value
     else for (const command of result.commands) {
+     if(command===imageDraft)continue
      const item = document.createElement('li')
      item.textContent = commandLabel(command)
      list.append(item)
     }
     const apply = document.createElement('button')
     apply.type = 'button'
-    apply.textContent = promptDraft ? 'Use this prompt' : result.commands.some(startsGeneration) ? 'Apply and generate' : 'Apply to editor'
+    apply.textContent = promptDraft ? 'Use this prompt' : imageDraft&&!result.commands.some(startsGeneration) ? 'Use prompt and settings' : result.commands.some(startsGeneration) ? 'Apply and generate' : 'Apply to editor'
     apply.onclick = () => {
      try {
       const resultText = editor.apply(result.commands,snapshot)
@@ -329,7 +338,17 @@ export function connectAssistant(dialog, editor) {
       status.textContent = error.message
      }
     }
-    proposals.set(response,[list,apply])
+    if(imageDraft){
+     const title=document.createElement('strong'),recipe=document.createElement('ul'),promptPreview=document.createElement('p')
+     title.textContent='Proposed image settings'
+     for(const [name,value] of imageEditRecipe(snapshot.context.gptImages,result.commands)){
+      const item=document.createElement('li')
+      item.textContent=name+' · '+value
+      recipe.append(item)
+     }
+     promptPreview.textContent=imageDraft.value
+     proposals.set(response,[title,recipe,promptPreview,...(!promptDraft&&list.childElementCount?[list]:[]),apply])
+    }else proposals.set(response,[list,apply])
    }
    save()
    render()
@@ -404,6 +423,7 @@ export function connectAssistant(dialog, editor) {
    try{
     const info=await ask('status')
     source=info.source||'api'
+    mainCanvasAttachment=info.mainCanvasAttachment===true
     configured=info.configured
     apiConfigured=info.apiConfigured??configured
     editor.connection?.(configured?source:null)

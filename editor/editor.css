@@ -29,6 +29,8 @@ main{grid-template-columns:1fr 295px;margin-top:8px}article{overflow:hidden}nav,
 #quick input{margin:6px 0;display:block;cursor:pointer}
 #sketchInk { display: grid; gap: 5px; margin-top: 6px }
 #sketchInk label { display: flex; align-items: center; gap: 5px }
+#sketchInk .sketch-pressure { font-size: 12px }
+#sketchPressure { width: auto; margin: 0 }
 #sketchInk select { flex: 1; color: inherit; background: #293234; color-scheme: dark }
 #sketchInk input[type=color] { width: 38px; height: 24px; padding: 1px; margin: 0 }
 #sketchSoftness { min-width: 70px; flex: 1 }
@@ -62,7 +64,7 @@ main{grid-template-columns:1fr 295px;margin-top:8px}article{overflow:hidden}nav,
 #sunburstPrompt { margin: 0; box-sizing: border-box }
  #inspectSunburst { min-width: 0; padding: 0; cursor: zoom-in }
 #sunburstPreview { display: block; width: 100%; max-height: 320px; object-fit: contain }
- #sunburstDimensions, #sunburstUsage { display: block; margin-bottom: var(--button-gap) }
+#sunburstDimensions, #sunburstModelUsed, #sunburstUsage { display: block; margin-bottom: var(--button-gap) }
 .gpt-intent { display: grid; gap: 4px }
 .gpt-intent select { color: inherit; color-scheme: dark; background: #111416; border: 1px solid #475459; border-radius: 6px; padding: 7px }
 #outputInspector { width: min(1040px, 92vw); max-height: 92vh; padding: 12px; color: inherit; background: #191e21; border: 1px solid #475459; border-radius: 10px }
@@ -476,6 +478,7 @@ body:not(.narrow-ui,.short-ui) #desk:not(.wide):has(> #assistantDialog[open][dat
 .assistant-log { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; display: grid; grid-auto-rows: max-content; gap: 8px }
 .assistant-log article { padding: 10px; background: #101416 }
 .assistant-log p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.assistant-log article > small { display: block }
 .assistant-log li { overflow-wrap: anywhere }
 .assistant-rejected { margin-top: 6px }
 .assistant-rejected summary { cursor: pointer }

@@ -16,6 +16,10 @@ async function request(path,body){
 export function connectLocalConfig(panel,accountChanged){
  panel.innerHTML=`
  <div class="local-config-toolbar"><button type="submit" form="patchbrush-local-form" disabled>Save settings</button><small data-config-status role="status">Loading settings…</small></div>
+ <fieldset><legend>Patchbrush server</legend>
+  <button type="button" data-stop-server>Stop Patchbrush</button>
+  <small data-server-status role="status"></small>
+ </fieldset>
  <fieldset><legend>ChatGPT plan</legend>
   <label>Account <select data-plan-account><option value="">Add a ChatGPT account</option></select></label>
   <div class="row"><button type="button" data-plan-connect>Continue with ChatGPT</button><button type="button" data-plan-disconnect disabled>Sign out</button></div>
@@ -55,6 +59,18 @@ export function connectLocalConfig(panel,accountChanged){
  const get=selector=>panel.querySelector(selector)
  const form=get('[data-local-form]'),save=get('[type=submit]'),status=get('[data-config-status]')
  const field=name=>form.elements.namedItem(name)
+ const stopServer=get('[data-stop-server]'),serverStatus=get('[data-server-status]')
+ stopServer.onclick=async()=>{
+  if(!window.confirm('Stop the local Patchbrush server? Save any work you want to keep before closing or refreshing this tab.'))return
+  stopServer.disabled=true
+  try{
+   const response=await fetch('/api/shutdown',{method:'POST'})
+   if(response.status===404)throw Error('This server predates the Stop button. Close the original launcher window to stop it.')
+   const result=await response.json()
+   if(!response.ok||!result.stopping)throw Error(result.error||'Patchbrush could not stop.')
+   serverStatus.textContent='Patchbrush is shutting down. Open Launch Patchbrush.cmd to start it again.'
+  }catch(error){serverStatus.textContent=error.message;stopServer.disabled=false}
+ }
  let config
  const accountPicker=get('[data-plan-account]'),planMessage=get('[data-plan-status]')
  const connect=get('[data-plan-connect]'),disconnect=get('[data-plan-disconnect]')

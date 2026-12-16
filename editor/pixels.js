@@ -202,7 +202,7 @@ function mixInk(from,to,a,b) {
  return result >>> 0
 }
 
-function brushDab({sketch,mask,w,h}, {x,y,radius,softness,color,erase,smudge}, dx=0, dy=0) {
+function brushDab({sketch,mask,w,h}, {x,y,radius,softness,color,erase,smudge,opacity=1,strokeCoverage}, dx=0, dy=0) {
  const left = Math.max(0,Math.ceil(x-radius))
  const right = Math.min(w-1,Math.floor(x+radius))
  const top = Math.max(0,Math.ceil(y-radius))
@@ -217,8 +217,15 @@ function brushDab({sketch,mask,w,h}, {x,y,radius,softness,color,erase,smudge}, d
    const distance = Math.hypot(px-x,py-y)
    if (distance >= radius) continue
    const edge = softness ? Math.min(1,(radius-distance)/(radius*softness)) : 1
-   const coverage = edge*edge*(3-2*edge)
-   const old = sketch[i]
+   const coverage = opacity*edge*edge*(3-2*edge)
+   if(!coverage)continue
+   let old = sketch[i]
+   if(strokeCoverage){
+    const prior=strokeCoverage.get(i)
+    if(prior&&prior.coverage>=coverage)continue
+    old=prior?.ink??old
+    strokeCoverage.set(i,{coverage,ink:old})
+   }
    const alpha = (old >>> 24)/255
    if (erase) {
     sketch[i] = mixInk(old,0,alpha*(1-coverage),0)
@@ -237,7 +244,8 @@ function brushDab({sketch,mask,w,h}, {x,y,radius,softness,color,erase,smudge}, d
 }
 
 export function strokeSketch(state, from, to, brush, random = Math.random) {
- const {size,softness,color,erase,tool} = brush
+ const {size,softness,color,erase,tool,opacity:brushOpacity=1,strokeCoverage} = brush
+ const startPressure=from.pressure??1,endPressure=to.pressure??1
  const radius = size/2
  const length = Math.hypot(to.x-from.x,to.y-from.y)
  const smudge = tool === 'smudge' && !erase
@@ -245,6 +253,7 @@ export function strokeSketch(state, from, to, brush, random = Math.random) {
  const count = Math.max(1,Math.ceil(length/Math.max(1,radius/4)))
  let previous = from
  for (let i=1;i<=count;i++) {
+  const opacity=brushOpacity*(startPressure+(endPressure-startPressure)*i/count)
   const point = {x:Math.round(from.x+(to.x-from.x)*i/count),y:Math.round(from.y+(to.y-from.y)*i/count)}
   if (tool === 'spray' && !erase) {
    const dots = Math.max(1,Math.ceil(size/5))
@@ -254,11 +263,11 @@ export function strokeSketch(state, from, to, brush, random = Math.random) {
     if (softness && random() > Math.min(1,(1-distance/radius)/softness)) continue
     brushDab(state,{
      x:Math.round(point.x+Math.cos(angle)*distance), y:Math.round(point.y+Math.sin(angle)*distance),
-     radius:Math.max(.75,Math.min(2.5,size/30)), softness, color,
+     radius:Math.max(.75,Math.min(2.5,size/30)), softness, color, opacity,
     })
    }
   } else {
-   brushDab(state,{...point,radius,softness,color,erase,smudge},point.x-previous.x,point.y-previous.y)
+   brushDab(state,{...point,radius,softness,color,erase,smudge,opacity,strokeCoverage:smudge?undefined:strokeCoverage},point.x-previous.x,point.y-previous.y)
   }
   previous=point
  }
@@ -291,7 +300,7 @@ function prepareStartingContent(source, editable, sketch, {kind, amount, opacity
    }
   }
  }
- if (useSketch && !hasInk) throw Error('Draw a sketch inside the area you want Forge to edit.')
+ if (useSketch && !hasInk) throw Error('Generation not submitted. Masked content is set to use a sketch, but the editable area contains no sketch strokes. Draw in Sketch view or change Masked content to Original.')
  return data
 }
 
@@ -304,10 +313,11 @@ function noiseUniform(index, seed) {
 export const PROCESSING_BUDGET = Math.floor(1.1 * 1024 * 1024)
 export const MIN_PROCESSING_PERCENT = 25
 export const MAX_PROCESSING_PERCENT = 200
+export const MAX_INPAINT_EDGE = 2048
 
 export function processingSize({ w, h }, percent = 100) {
  const budget = Math.floor(PROCESSING_BUDGET * percent / 100)
- const scale = Math.min(Math.sqrt(budget / (w * h)), 2048 / Math.max(w, h))
+ const scale = Math.min(Math.sqrt(budget / (w * h)), MAX_INPAINT_EDGE / Math.max(w, h))
  const align = n => Math.max(64, Math.floor(n / 8) * 8)
  return { width: align(w * scale), height: align(h * scale) }
 }

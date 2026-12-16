@@ -49,5 +49,5 @@ export async function generate({intent,prompt,quality,images,mask,model=defaultI
  const result=await response.json()
  const png=result.data?.[0]?.b64_json
  if(typeof png!=='string'||!png.startsWith('iVBORw0KGgo'))throw Error('The image model did not return a PNG.')
- return {png,usage:result.usage}
+ return {png,usage:result.usage,model:result.model,quality:result.quality}
 }

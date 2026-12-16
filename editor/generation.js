@@ -1,7 +1,7 @@
 import { starterPrompts, workflowSettings } from './settings.js'
 import { png } from './png.js'
 import { requestForge as request, sortChoices, reportedSeed, decodeSample, completedSamples, sliderField } from './forge-client.js'
-import { blend, inpaintGeometry, prepareRegion, mergeRegion, MIN_PROCESSING_PERCENT, MAX_PROCESSING_PERCENT } from './pixels.js'
+import { blend, inpaintGeometry, prepareRegion, mergeRegion, MIN_PROCESSING_PERCENT, MAX_PROCESSING_PERCENT, PROCESSING_BUDGET, MAX_INPAINT_EDGE } from './pixels.js'
 import { generationFields, softInpaintingFields } from './commands.js'
 
 const presets = { standard: 0.75, refine: 0.25, seam: 0.2 }
@@ -26,9 +26,9 @@ function readSettings() {
  }
 }
 
-function assertCurrent(editor, snapshot, expected) {
+function assertCurrent(editor, snapshot, expected, expectedBase = snapshot.data) {
  const { target, candidate, painting, maskMode } = editor.read()
- if ((maskMode??'masked')!==snapshot.maskMode || painting || candidate !== expected || target.data !== snapshot.data ||
+ if ((maskMode??'masked')!==snapshot.maskMode || painting || candidate !== expected || target.data !== expectedBase ||
      target.w !== snapshot.w || target.h !== snapshot.h || target.amount !== snapshot.amount ||
      (snapshot.usesSketch && target.sketchRevision !== snapshot.sketchRevision) ||
      target.mask.length !== snapshot.mask.length || target.mask.some((v, i) => v !== snapshot.mask[i])) {
@@ -310,6 +310,7 @@ export function connectGeneration(panel, editor) {
   control('options').scrollTop = 0
   let decoded
   let label
+  let expectedBase=snapshot.data
   function showSelection(open) {
    const { entry, raw, number } = samples[picker.selectedIndex]
    selectedSeed = reportedSeed(entry)
@@ -321,10 +322,10 @@ export function connectGeneration(panel, editor) {
    inspect.disabled = true
    decoded = null
    try {
-    assertCurrent(editor, snapshot, expected)
+    assertCurrent(editor, snapshot, expected, expectedBase)
     decoded = decodeSample(raw,width,height).image
     const image=decoded
-    editor.review(image,label,snapshot.data,open,picker.selectedIndex,samples.length,entry.infotext,()=>mergeRegion(snapshot,previous,processing,image))
+    editor.review(image,label,expectedBase,open,picker.selectedIndex,samples.length,entry.infotext,()=>mergeRegion(snapshot,previous,processing,image))
     apply.disabled = false
     inspect.disabled = false
     status.textContent = result.archive?.files?.length?'Saved '+result.archive.files.length+' full-resolution outputs. Apply the selected candidate to keep editing.':'Review the processing crop. Apply to update output.'
@@ -341,10 +342,10 @@ export function connectGeneration(panel, editor) {
   }
   inspect.onclick = () => {
    try {
-    assertCurrent(editor,snapshot,expected)
+    assertCurrent(editor,snapshot,expected,expectedBase)
     if(decoded){
      const image=decoded
-     editor.review(image,label,snapshot.data,true,picker.selectedIndex,samples.length,samples[picker.selectedIndex].entry.infotext,()=>mergeRegion(snapshot,previous,processing,image))
+     editor.review(image,label,expectedBase,true,picker.selectedIndex,samples.length,samples[picker.selectedIndex].entry.infotext,()=>mergeRegion(snapshot,previous,processing,image))
     }
    } catch (error) {
     status.textContent = error.message
@@ -353,13 +354,14 @@ export function connectGeneration(panel, editor) {
   apply.onclick = () => {
    if (!decoded || apply.disabled) return
    try {
-    assertCurrent(editor, snapshot, expected)
+    assertCurrent(editor, snapshot, expected, expectedBase)
     const image = mergeRegion(snapshot, previous, processing, decoded)
     image.recipe=samples[picker.selectedIndex].entry.infotext
     const name = 'Forge candidate ' + samples[picker.selectedIndex].number
     editor.load(image, name)
     expected = image
-    status.textContent = name + ' applied.'
+    expectedBase=image.data
+    status.textContent = name + ' applied as the target.'
     control('view-result').hidden = false
    } catch (error) {
     status.textContent = error.message
@@ -412,20 +414,25 @@ export function connectGeneration(panel, editor) {
   }
  }
 
+ function showProcessingSize({width,height},target,percent){
+  const mp=pixels=>(pixels/1_000_000).toFixed(2)+' MP'
+  const cap=Math.max(width,height)===MAX_INPAINT_EDGE?' · '+MAX_INPAINT_EDGE+' px edge limit reached':''
+  control('size').textContent=width+' × '+height+' processing ('+mp(width*height)+' of '+mp(PROCESSING_BUDGET*percent/100)+' budget) · '+target.w+' × '+target.h+' export'+cap
+ }
  function updateSize() {
   if (panel.hidden || job) return
   const { target } = editor.read()
   const { value:percent, validity } = field('processingPercent')
-  if (!validity?.valid || !target.data) return
+  if(!target.data){control('size').textContent='Load a target and paint a mask to see processing dimensions.';return}
+  if(!validity?.valid){control('size').textContent='Enter a valid processing budget.';return}
   if(!target.mask.includes(1)){
    control('size').textContent='Paint a target mask to see processing dimensions. Export uses the original size.'
    return
   }
   const geometry = inpaintGeometry(target,field('mode').value,Number(field('padding').value)||0,
    Number(field('seamWidth').value)||16,field('area').value,Number(percent),field('maskMode').value)
-  control('size').textContent = geometry
-   ? geometry.width + ' × ' + geometry.height + ' processing · ' + target.w + ' × ' + target.h + ' export'
-   : field('maskMode').value==='unmasked'?'Leave some pixels outside the protected mask.':'Paint a target mask to see processing dimensions. Export uses the original size.'
+  if(geometry){showProcessingSize(geometry,target,Number(percent));return}
+  control('size').textContent=field('maskMode').value==='unmasked'?'Leave some pixels outside the protected mask.':'Paint a target mask to see processing dimensions. Export uses the original size.'
  }
 
  function updateStartingContent() {
@@ -618,7 +625,7 @@ export function connectGeneration(panel, editor) {
    const snapshot = { ...target, mask: target.mask.slice(), sketch:target.sketch?.slice(), maskMode:settings.maskMode??'masked', usesSketch: includesSketch(settings.fill) }
    const { previous, region, startingContent } = prepare(snapshot,candidate,settings)
    const { width, height } = region
-   control('size').textContent = width + ' × ' + height + ' processing · ' + snapshot.w + ' × ' + snapshot.h + ' export'
+   showProcessingSize(region,snapshot,Number(settings.processingPercent??100))
    const [image, mask] = await Promise.all([encode(region.image, width, height), encode(region.guide, width, height)])
    active.submitted = true
    updateButtons()

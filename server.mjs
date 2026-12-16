@@ -9,7 +9,7 @@ import * as vision from './providers/vision.mjs'
 import * as sunburst from './providers/sunburst.mjs'
 import * as plan from './providers/chatgpt-plan.mjs'
 import * as assistant from './providers/assistant.mjs'
-import { PROCESSING_BUDGET, MIN_PROCESSING_PERCENT, MAX_PROCESSING_PERCENT } from './editor/pixels.js'
+import { PROCESSING_BUDGET, MIN_PROCESSING_PERCENT, MAX_PROCESSING_PERCENT, MAX_INPAINT_EDGE } from './editor/pixels.js'
 import { generationFields, softInpaintingFields } from './editor/commands.js'
 
 import { archiveDate, finishEdit, listOutputs, matchOutputPath, readEdit, saveEditPart, saveForgeResults, saveOutput, serveOutput } from './outputs.mjs'
@@ -27,7 +27,7 @@ const assets = new Map([
   return ['/' + file, [file, 'text/javascript']]
  }),
 ])
-let sunburstRunning=false
+let sunburstRunning=false,stopping=false
 let active, visionWaiting=false, visionRunning=false
 const inpaintArchives=new Map()
 
@@ -80,7 +80,7 @@ function validJob(body, creating, refining, editing) {
    settings.hiresUpscaler!==standaloneLatentUpscaler&&settings.hiresUpscaler!=='None'&&typeof settings.extrasSecond==='string'&&settings.extrasSecond.length<=1024
  }
  if (!settings || !(creating ? forge.validTextBatch(settings) : forge.validCandidateCount(settings.count)) ||
-     ![width,height].every(value => Number.isInteger(value) && value >= (refining?1:64) && value <= (refining?16384:2048) && (refining||value % 8 === 0)) ||
+     ![width,height].every(value => Number.isInteger(value) && value >= (refining?1:64) && value <= (refining?16384:MAX_INPAINT_EDGE) && (refining||value % 8 === 0)) ||
      typeof settings.checkpoint !== 'string' || settings.checkpoint.length > 1024 ||
      !['sampler','scheduler'].every(key => typeof settings[key] === 'string' && settings[key].length > 0 && settings[key].length <= 1024) ||
      !['prompt','negative'].every(key => typeof settings[key] === 'string' && settings[key].length <= 20000) ||
@@ -139,6 +139,16 @@ const server = createServer(async (request, response) => {
   return reply(response, 403, { error: 'Open Patchbrush at ' + origin + '.' })
  }
  const path = request.url
+ if(path==='/api/shutdown'&&request.method==='POST'){
+  if(request.headers.origin!==origin)return reply(response,403,{error:'Stop Patchbrush from its local Settings tab.'})
+  if(active||sunburstRunning||visionWaiting||visionRunning)return reply(response,409,{error:'Wait for the current generation or visual search to finish before stopping Patchbrush.'})
+  stopping=true
+  response.setHeader('Connection','close')
+  reply(response,200,{stopping:true})
+  server.close()
+  return
+ }
+ if(stopping)return reply(response,503,{error:'Patchbrush is stopping.'})
  if(request.method==='GET'&&path.split('?')[0]==='/auth/chatgpt/callback'){
   try{
    await plan.finish(new URL(path,origin).searchParams)
@@ -240,10 +250,10 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && path === '/api/assistant/status') {
    const account=await plan.status()
    if(account.connected){
-    try{return reply(response,200,{configured:true,source:'plan',models:await plan.models(),apiConfigured:assistant.configured()})}
+    try{return reply(response,200,{configured:true,source:'plan',models:await plan.models(),apiConfigured:assistant.configured(),mainCanvasAttachment:true})}
     catch{return reply(response,200,{configured:false,source:'plan',models:[],apiConfigured:assistant.configured(),error:'ChatGPT models are unavailable. Reconnect your account in Settings or check ChatGPT usage.'})}
    }
-   return reply(response,200,{configured:assistant.configured(),source:'api',models:assistant.chatModels,apiConfigured:assistant.configured()})
+   return reply(response,200,{configured:assistant.configured(),source:'api',models:assistant.chatModels,apiConfigured:assistant.configured(),mainCanvasAttachment:true})
   }
   if(path==='/api/local-config'&&request.method==='GET'){
    return reply(response,200,configurationSummary(forge.textBatchLimits))
@@ -380,5 +390,10 @@ const server = createServer(async (request, response) => {
   const message = error.cause?.code === 'ECONNREFUSED' ? 'Start Forge at '+forge.forgeOrigin+' and reconnect.' : error.message
   reply(response, 502, { error: message })
  }
+})
+server.on('error', error => {
+ if(error.code!=='EADDRINUSE')throw error
+ console.error('Patchbrush could not start because '+origin+' is already in use. If Patchbrush is already open, use that instance. To restart, close its original launcher window first.')
+ process.exitCode=1
 })
 server.listen(port, host, () => console.log('Patchbrush is ready at ' + origin))

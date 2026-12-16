@@ -35,12 +35,9 @@ const dollars=(tokens,rate)=>tokens*rate/1_000_000
 export function imageOutputEstimate(model,size,quality){
  if(!validImageSize(size)||!Object.hasOwn(imageModels,model))return null
  const tiers=squareOutputTokens[model==='gpt-image-2'?model:model.split('-')[2]]
- const [width,height]=(size==='auto'?'1024x1024':size).split('x').map(Number)
- // Scale square-image examples by pixel area for a rough output-only estimate.
- const scale=width*height/(1024*1024)
- const counts=(quality==='auto'?[tiers.low,tiers.max??tiers.high]:[tiers[quality]]).map(count=>Math.ceil(count*scale))
+ const counts=quality==='auto'?[tiers.low,tiers.max??tiers.high]:[tiers[quality]]
  if(counts.some(count=>!Number.isFinite(count)))return null
- return {tokens:counts,usd:counts.map(count=>dollars(count,imageRates.imageOutput))}
+ return {tokens:counts,usd:counts.map(count=>dollars(count,imageRates.imageOutput)),example:size!=='1024x1024'}
 }
 export function imageUsageEstimate(usage){
  const text=usage?.input_tokens_details?.text_tokens
@@ -51,6 +48,32 @@ export function imageUsageEstimate(usage){
  if(![text,images,output,total].some(valid))return null
  const usd=[text,images,output].every(valid)?dollars(text,imageRates.textInput)+dollars(images,imageRates.imageInput)+dollars(output,imageRates.imageOutput):null
  return {text,images,output,total,usd}
+}
+
+export function imageEditRecipe(current,commands){
+ const fields={
+  'gpt-image-intent':'intent','gpt-image-model':'model','sunburst-quality':'sunburstQuality',
+  'gpt-image-size':'outputSize','gpt-image-background':'background','gpt-image-complexity':'complexity',
+  'gpt-edit-scope':'editScope','gpt-context-padding':'contextPadding',
+ }
+ const recipe={...current}
+ for(const command of commands){
+  if(command.type==='editor-text'&&Object.hasOwn(fields,command.field))recipe[fields[command.field]]=command.value
+ }
+ const {intent,model,editScope,outputSize}=recipe
+ const quality={auto:'Automatic',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Maximum'}
+ const mode={create:'Create image','whole-edit':'Edit whole image',edit:'Inpaint target'}
+ const title=value=>value.charAt(0).toUpperCase()+value.slice(1)
+ const dimensions=outputSize==='auto'?'Automatic':outputSize.replace('x',' × ')+' px'
+ const matching=current.matchInputSize&&!commands.some(command=>command.field==='gpt-image-size')&&intent!=='create'
+ return [
+  ['Mode',mode[intent]],['Image model',imageModels[model]?.label??model],
+  ['Quality',quality[recipe.sunburstQuality]],['Complexity',!imageModels[model]?.advanced?'Unavailable':recipe.complexity==='default'?'Model default':title(recipe.complexity)],
+  ['Output background',recipe.background==='auto'?'Automatic':title(recipe.background)],
+  ['Output size',matching?'Match input · '+dimensions:dimensions],
+  ...(intent==='edit'?[['Send to GPT',editScope==='crop'?'Mask crop with context':'Full image'],...(editScope==='crop'?[['Context padding',recipe.contextPadding+' px']]:[])]:[]),
+  ['References',String(recipe.referenceCount)],
+ ]
 }
 
 const maxExtraReferences=5

@@ -74,8 +74,10 @@ export function connectImageLibrary(dialog,editor){
    <div class="library-recipe-actions">
     <button type="button" data-open-file>Open PNG</button><input type="file" data-file-input accept="image/png" hidden>
     <label>Workflow <select data-workflow>${Object.entries(workflowNames).map(([mode,label])=>'<option value="'+mode+'">'+label+'</option>').join('')}</select></label>
-    <button type="button" data-open-workflow disabled>Open image in workflow</button>
-    <button type="button" data-load-recipe disabled>Load recipe into workflow</button>
+    <button type="button" data-open-workflow title="Open the image without loading its recorded settings" disabled>Open image in workflow</button>
+    <button type="button" data-open-prompts disabled>Open image + prompts</button>
+    <button type="button" data-load-prompts disabled>Load prompts only</button>
+    <button type="button" data-load-recipe title="Load compatible settings from the selected PNG recipe" disabled>Load recipe into workflow</button>
     <button type="button" data-copy-recipe disabled>Copy image recipe</button>
    </div>
    <div class="library-recipe-actions" aria-label="Image actions">
@@ -99,8 +101,12 @@ export function connectImageLibrary(dialog,editor){
  const captions=new Map()
  try{for(const entry of JSON.parse(localStorage.getItem(captionKey)??'[]'))captions.set(...entry)}catch{}
  const workflow=el('workflow'), directories=el('root'), subfolders=el('subfolder')
+ const promptFields=['prompt','negative']
+ const hasRecordedPrompts=()=>promptFields.some(field=>typeof recipe?.settings[field]==='string')
  const enabled=()=>{
   el('open-workflow').disabled=!picked
+  el('load-prompts').disabled=!hasRecordedPrompts()
+  el('open-prompts').disabled=!picked||!hasRecordedPrompts()
   el('load-recipe').disabled=el('regenerate').disabled=!recipe
   el('variation').disabled=!recipe||(!picked&&recipe.workflow!=='txt2img')
   el('inpaint').disabled=!picked
@@ -639,6 +645,22 @@ export function connectImageLibrary(dialog,editor){
    else el('recipe-status').textContent='Image was not opened. Finish any active edit or job and try again.'
   }catch(error){el('recipe-status').textContent=error.message}
  }
+ async function loadPrompts(openImage){
+  const id=selectionId,mode=workflow.value,file=picked,settings=recipe?.settings
+  if(!settings||openImage&&!file)return
+  try{
+   const controller=editor.controller(mode)
+   const prompts=promptFields.filter(field=>typeof settings[field]==='string'&&controller.accepts(field,settings[field]))
+   if(!prompts.length)throw Error('No compatible prompts were recorded in this PNG.')
+   if(openImage&&!await editor.open(file,mode))throw Error('Image was not opened. Finish any active edit or job and try again.')
+   if(id!==selectionId)return
+   for(const field of prompts)controller.set(field,settings[field])
+   el('recipe-status').textContent='Loaded '+prompts.map(field=>field==='prompt'?'positive prompt':'negative prompt').join(' and ')+'.'
+   if(openImage)dialog.close()
+  }catch(error){if(id===selectionId)el('recipe-status').textContent=error.message}
+ }
+ el('open-prompts').onclick=()=>loadPrompts(true)
+ el('load-prompts').onclick=()=>loadPrompts(false)
  el('load-recipe').onclick=async()=>{
   const id=selectionId,mode=workflow.value
   try{

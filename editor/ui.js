@@ -272,28 +272,33 @@ function recordSketch(){
 }
 function currentSketchBrush(){
  return {size:states[0].size,tool:$('sketchTool').value,softness:Number($('sketchSoftness').value)/100,
-  color:Number.parseInt($('sketchColor').value.slice(1),16),erase:sketchErase}
+  color:Number.parseInt($('sketchColor').value.slice(1),16),erase:sketchErase,
+  opacity:Number($('sketchOpacity').value)/100,pressureEnabled:$('sketchPressure').checked}
 }
 const sketchBrushKey = 'patchbrush-sketch-brush'
 function updateSketchBrush() {
  const tool = $('sketchTool').value
  $('sketchColor').disabled = tool === 'smudge'
  $('sketchSoftnessValue').textContent = $('sketchSoftness').value + '%'
+ $('sketchOpacityValue').textContent = $('sketchOpacity').value + '%'
 }
 try {
  const saved = JSON.parse(localStorage.getItem(sketchBrushKey))
  if (['solid','spray','smudge'].includes(saved?.tool)) $('sketchTool').value=saved.tool
  if (Number.isInteger(saved?.softness)&&saved.softness>=0&&saved.softness<=100) $('sketchSoftness').value=saved.softness
+ if(Number.isInteger(saved?.opacity)&&saved.opacity>=0&&saved.opacity<=100)$('sketchOpacity').value=saved.opacity
+ if(typeof saved?.pressure==='boolean')$('sketchPressure').checked=saved.pressure
  if (/^#[a-f0-9]{6}$/i.test(saved?.color ?? '')) $('sketchColor').value=saved.color
 } catch { /* Storage is optional. */ }
 updateSketchBrush()
-for(const id of ['sketchTool','sketchColor','sketchSoftness']){
+for(const id of ['sketchTool','sketchColor','sketchSoftness','sketchOpacity','sketchPressure']){
  $(id).oninput=()=>{
   updateSketchBrush()
   if(id==='sketchTool'&&drawingSketch()&&!stroke&&!drag){sketchErase=false;panMode(false);refresh()}
   try {
    localStorage.setItem(sketchBrushKey,JSON.stringify({
     tool:$('sketchTool').value, softness:Number($('sketchSoftness').value), color:$('sketchColor').value,
+    opacity:Number($('sketchOpacity').value),pressure:$('sketchPressure').checked,
    }))
   } catch { /* Storage is optional. */ }
  }
@@ -308,8 +313,11 @@ function move(e){
  if(!stroke||stroke.id!==e.pointerId)return
  let x=Math.floor((e.clientX-r.left)*s.w/r.width),y=Math.floor((e.clientY-r.top)*s.h/r.height)
  const a=stroke.x??x,b=stroke.y??y
- if(stroke.sketch) strokeSketch(stroke.sketchState,{x:a,y:b},{x,y},stroke.brush)
- else {
+ if(stroke.sketch){
+  const pressure=stroke.brush.pressureEnabled&&e.pointerType==='pen'&&Number.isFinite(e.pressure)?e.pressure:1
+  strokeSketch(stroke.sketchState,{x:a,y:b,pressure:stroke.pressure??pressure},{x,y,pressure},stroke.brush)
+  stroke.pressure=pressure
+ }else {
   const n=Math.max(1,Math.abs(x-a),Math.abs(y-b)),rad=s.size/2
   for(let j=1;j<=n;j++){
    let shift=s.size%2?0:0.5,cx=Math.round(a+(x-a)*j/n)+shift,cy=Math.round(b+(y-b)*j/n)+shift
@@ -330,7 +338,7 @@ view.onpointerdown=e=>{
  view.setPointerCapture(e.pointerId);stroke={id:e.pointerId,sketch:drawingSketch()}
  if(stroke.sketch){
   recordSketch()
-  stroke.brush=currentSketchBrush()
+  stroke.brush={...currentSketchBrush(),strokeCoverage:new Map()}
   stroke.sketchState={...s,mask:inpaintMask(s.mask,targetMaskMode)}
  }else{
   s.redo=[];s.history.push(s.mask.slice());if(s.history.length>20)s.history.shift()
@@ -882,8 +890,8 @@ function sizeValue(){
 const formatImageCost=usd=>usd.toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:usd<.01?4:3,maximumFractionDigits:usd<.01?4:3})
 function updateImageEstimate(size){
  const estimate=imageOutputEstimate(imageModel.value,size,qualitySelect.value)
- $('sunburstEstimate').textContent=estimate?'Rough output estimate: '+estimate.usd.map(formatImageCost).join('–')+' USD · '+
-  estimate.tokens.map(count=>count.toLocaleString()).join('–')+' image tokens'+(size==='auto'?' at 1024 × 1024 as an example':'')+'. Prompt and reference inputs cost extra.':
+ $('sunburstEstimate').textContent=estimate?(estimate.example?'1024 × 1024 output example (selected size cost unknown): ':'Estimated output cost: ')+estimate.usd.map(formatImageCost).join('–')+' USD · '+
+  estimate.tokens.map(count=>count.toLocaleString()).join('–')+' image tokens. Input costs are additional.':
   'Select a valid size and quality to estimate image output cost.'
 }
 function renderImageUsage(usage){
@@ -1023,11 +1031,16 @@ $('sunburstForm').onsubmit=async event=>{
   const mismatch=size!=='auto'&&size!==image.w+'x'+image.h
   $('sunburstDimensions').textContent=[sentSize?'Sent '+(sentSize.crop?'crop':'target')+': '+sentSize.w+' × '+sentSize.h+' px':null,
    'Requested: '+requested,'Returned: '+image.w+' × '+image.h+' px',resized?'Returned size differs from the input.':null,mismatch?'Returned size differs from the requested size.':null].filter(Boolean).join(' · ')
+  const reportedModel=typeof result.model==='string'&&result.model.trim()?result.model:null
+  const sameModel=reportedModel===model||reportedModel?.startsWith(model+'-20')
+  $('sunburstModelUsed').textContent='Requested model: '+imageModels[model].label+' · '+
+   (reportedModel?'API reported: '+reportedModel+(sameModel?'':' (differs from request)'):'API did not report the model')+
+   (result.quality?' · Reported quality: '+result.quality:'')
   renderImageUsage(result.usage)
   $('sunburstReferenceStatus').textContent=''
   $('sunburstUse').textContent=prepared?'Align candidate':'Use as target'
   $('sunburstResult').hidden=false
-  sunburstStatus.textContent=imageModels[model].label+' returned '+image.w+' × '+image.h+' px.'+(result.warning?' '+result.warning:'')
+  sunburstStatus.textContent='Image returned at '+image.w+' × '+image.h+' px.'+(result.warning?' '+result.warning:'')
   if(result.path)imageLibrary?.refreshOutputs()
  }catch(error){sunburstStatus.textContent=error.message}
  finally{
@@ -1316,7 +1329,7 @@ names.forEach((name,i)=>{
  fileError()
  if(i===2)return setCandidate({w,h,data},file.name,true)
  else{
- Object.assign(destination,{w,h,data,file,outputCamera:{},mask:new Uint8Array(w*h),dist:null,history:[],redo:[],erase:false,camera:{}})
+ Object.assign(destination,{w,h,data,file,recipe:undefined,outputCamera:{},mask:new Uint8Array(w*h),dist:null,history:[],redo:[],erase:false,camera:{}})
  if(!i){
   lastExtension=null;candidate=null;liveFrame=null;liveRunning=false;reviewFrame=null;startingFrame=null
   Object.assign(states[0],{sketch:null,sketchHistory:[],sketchRedo:[],sketchRevision:0})
@@ -1617,12 +1630,23 @@ $('gptAlignApply').onclick=()=>{
  try{
   validateGptAlignment(pendingAlignment)
   const {name}=pendingAlignment,target=alignmentTarget(pendingAlignment)
-  const image=alignedImage(pendingAlignment,target)
-  if(target.mask!==pendingAlignment.mask)applyMask(states[0],target.mask)
-  setCandidate(image,name)
-  select(0,'output')
+  const data=blend(target,alignedImage(pendingAlignment,target))
+  const base=states[0]
+  if(target.mask!==pendingAlignment.mask)applyMask(base,target.mask)
+  generation.clearReview()
+  reviewFrame=null
+  applyResultToTarget({w:base.w,h:base.h,data,composited:true},name)
   alignmentDialog.close()
  }catch(error){$('gptAlignStatus').textContent=error.message}
+}
+function applyResultToTarget(image,name){
+ const base=states[0]
+ Object.assign(base,{data:image.data,file:undefined,recipe:image.recipe})
+ liveFrame=startingFrame=null
+ liveRunning=false
+ slots[0].label.querySelector('small').textContent=base.w+' × '+base.h+' · '+name
+ setCandidate(image,name)
+ select(0,'output')
 }
 function setCandidate(image, name, switchToTarget = false) {
  const base = states[0]
@@ -1668,10 +1692,7 @@ const generation = connectGeneration($('generationPane'), {
   inkOpacity=value
   if(drawingSketch())draw()
  },
- load: (image, name) => {
-  setCandidate(image, name)
-  if (canvasView === 'live' && !stroke && !drag) select(0, 'output')
- },
+ load: applyResultToTarget,
  startPreview: base => {
   if (states[0].data !== base) return
   liveFrame=null;reviewFrame=null;liveRunning=true
@@ -1760,8 +1781,8 @@ function visibleImage(){
  }
  if(canvasView==='live'||canvasView==='starting')return null
  if(canvasView==='output'&&output)return {data:output,w:mode?box.w:s.w,h:mode?box.h:s.h,recipe:mode?undefined:candidate?.recipe}
- if(!mode&&s.data)return s.file??{data:s.data,w:s.w,h:s.h}
- if(mode&&s.data)return s.file??{data:s.data,w:s.w,h:s.h}
+ if(!mode&&s.data)return s.file??{data:s.data,w:s.w,h:s.h,recipe:s.recipe}
+ if(mode&&s.data)return s.file??{data:s.data,w:s.w,h:s.h,recipe:s.recipe}
  return null
 }
 async function imageFile(image){
@@ -2066,7 +2087,7 @@ function assistantSnapshot(attach, gptImageMode = !$('gptImagesPane').hidden) {
    workflow:gptImageMode?'gpt-images':[['generation','generationPane'],['creation','creationPane'],['img2img','img2imgPane'],['hires','hiresPane'],['chat','chatPane']].find(([,pane])=>!$(pane).hidden)?.[0],
    view:canvasView,zoom:Math.round((camera.zoom||1)*100),uiSize:Number(uiSize.value),forge:generation.snapshot(),
    textToImage:getCreation().snapshot(),hiresFix:getCreation('hires').snapshot(),img2img:getCreation('img2img').snapshot(), sketchBrush:currentSketchBrush(),
-   gptImages:gptImageMode?{intent:gptIntent.value,editScope:gptScope.value,contextPadding:gptPadding.valueAsNumber,sunburstPrompt:$('sunburstPrompt').value,sunburstQuality:qualitySelect.value,model:imageModel.value,outputSize:sizeValue(),background:backgroundSelect.value,complexity:complexitySelect.disabled?'default':complexitySelect.value,referenceCount:Number(Boolean(primaryReference.data))+gptReferences.list().length}:null,
+   gptImages:gptImageMode?{intent:gptIntent.value,editScope:gptScope.value,contextPadding:gptPadding.valueAsNumber,sunburstPrompt:$('sunburstPrompt').value,sunburstQuality:qualitySelect.value,model:imageModel.value,outputSize:sizeValue(),matchInputSize:sizeSelect.value==='match',background:backgroundSelect.value,complexity:complexitySelect.disabled?'default':complexitySelect.value,referenceCount:Number(Boolean(primaryReference.data))+gptReferences.list().length}:null,
    library:imageLibrary?.selectionSummary(),layout:{canvasHeight:stage.clientHeight,sidebarWidth:$('sidebar').offsetWidth} },
  }
 }
@@ -2132,7 +2153,7 @@ function assistantApply(commands,snapshot) {
  }
  const supportedSizes = Array.from(uiSize.options,option=>Number(option.value))
  const ranges = {zoom:[1,3200],brush:[1,500],feather:[0,256],'reference-padding':[0,256],
-  'sketch-softness':[0,100],'canvas-height':[220,4000],'sidebar-width':[230,4000],
+  'sketch-softness':[0,100],'sketch-opacity':[0,100],'canvas-height':[220,4000],'sidebar-width':[230,4000],
   'pan-x':[-4000,4000],'pan-y':[-4000,4000],'inpaint-candidate':[1,4],'created-candidate':[1,Number.MAX_SAFE_INTEGER],'hires-candidate':[1,Number.MAX_SAFE_INTEGER],'img2img-candidate':[1,Number.MAX_SAFE_INTEGER]}
  for (const command of commands) {
   const {type,field,value} = command
@@ -2198,13 +2219,18 @@ function assistantApply(commands,snapshot) {
    generation.set(field,value)
   } else if(type==='creation'||type==='hires'||type==='img2img'){
    getCreation(type==='creation'?'create':type).set(field,value)
-  } else if(type==='editor-text'||field==='sketch-softness'){
-   const id={'sketch-tool':'sketchTool','sketch-color':'sketchColor','sketch-softness':'sketchSoftness','gpt-image-intent':'gptImageIntent','gpt-edit-scope':'gptEditScope','gpt-context-padding':'gptPadding','gpt-align-x':'gptAlignX','gpt-align-y':'gptAlignY','gpt-align-scale':'gptAlignScale','gpt-mask-expansion':'gptMaskGrow','gpt-alpha-mode':'gptAlphaMode','gpt-fill-color':'gptFillColor','gpt-alignment-view':'gptAlignView','sunburst-prompt':'sunburstPrompt','sunburst-quality':'sunburstQuality','gpt-image-model':'imageModel','gpt-image-background':'imageBackground','gpt-image-complexity':'imageComplexity'}[field]
+  } else if(type==='editor-text'||field==='sketch-softness'||field==='sketch-opacity'){
+   const id={'sketch-tool':'sketchTool','sketch-color':'sketchColor','sketch-softness':'sketchSoftness','sketch-opacity':'sketchOpacity','gpt-image-intent':'gptImageIntent','gpt-edit-scope':'gptEditScope','gpt-context-padding':'gptPadding','gpt-align-x':'gptAlignX','gpt-align-y':'gptAlignY','gpt-align-scale':'gptAlignScale','gpt-mask-expansion':'gptMaskGrow','gpt-alpha-mode':'gptAlphaMode','gpt-fill-color':'gptFillColor','gpt-alignment-view':'gptAlignView','sunburst-prompt':'sunburstPrompt','sunburst-quality':'sunburstQuality','gpt-image-model':'imageModel','gpt-image-background':'imageBackground','gpt-image-complexity':'imageComplexity'}[field]
    if(field==='gpt-image-size'){setImageSize(value);continue}
    if(field==='gpt-image-background'&&backgroundSelect.disabled&&value!=='auto')throw Error('Restart Patchbrush to use an explicit background setting.')
    if(field==='sunburst-quality'&&!imageQualities(imageModel.value).includes(value))throw Error('This quality is unavailable for the selected image model.')
    if(field==='gpt-image-complexity'&&complexitySelect.disabled&&value!=='default')throw Error('This image model does not offer complexity control.')
    if((field.startsWith('gpt-align-')||['gpt-mask-expansion','gpt-alpha-mode','gpt-fill-color','gpt-alignment-view'].includes(field))&&!alignmentDialog.open)throw Error('Open candidate alignment first.')
+   if(field==='sketch-pressure'){
+    $('sketchPressure').checked=value==='on'
+    $('sketchPressure').dispatchEvent(new Event('input',{bubbles:true}))
+    continue
+   }
    $(id).value=value
    $(id).dispatchEvent(new Event(['gpt-image-intent','gpt-edit-scope','gpt-image-model','gpt-alpha-mode','gpt-alignment-view'].includes(field)?'change':'input',{bubbles:true}))
   } else if(type==='sketch-stroke'){
@@ -2213,7 +2239,7 @@ function assistantApply(commands,snapshot) {
    select(0,'sketch')
    recordSketch()
    const points=command.points.map(({x,y})=>({x:Math.round(x*(s.w-1)),y:Math.round(y*(s.h-1))}))
-   const brush=currentSketchBrush()
+   const brush={...currentSketchBrush(),strokeCoverage:new Map()}
    const sketchState={...s,mask:inpaintMask(s.mask,targetMaskMode)}
    strokeSketch(sketchState,points[0],points[0],brush)
    for(let i=1;i<points.length;i++)strokeSketch(sketchState,points[i-1],points[i],brush)

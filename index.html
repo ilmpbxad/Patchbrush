@@ -26,6 +26,8 @@
  <label>Brush <select id=sketchTool><option value=solid>Solid</option><option value=spray>Spray</option><option value=smudge>Smudge</option></select></label>
  <label>Color <input id=sketchColor type=color value="#202024"></label>
  <label>Softness <output id=sketchSoftnessValue>0%</output><input id=sketchSoftness type=range min=0 max=100 value=0></label>
+ <label>Brush opacity <output id=sketchOpacityValue>100%</output><input id=sketchOpacity type=range min=0 max=100 value=100></label>
+ <label class=sketch-pressure><input id=sketchPressure type=checkbox checked> Pen pressure controls opacity</label>
 </div><div id=quickText>Brush width &nbsp;<output id=qdiam></output></div>
 <input id=qsize aria-label="Brush width" type=range min=1 max=500></div></div><button type=button id=empty></button><input id=canvasImageFile type=file accept="image/png,image/jpeg,image/webp" hidden><div id=emptyView class=empty-view hidden></div><div id=dropHint hidden></div><div id=dropError role=alert hidden></div><canvas id=view hidden></canvas><div id=ring hidden></div>
 <div id=previewNav role=group aria-label="Candidate navigation" hidden>
@@ -66,7 +68,7 @@
 </form>
 <section id=sunburstResult hidden aria-label="Sunburst result">
 <button id=inspectSunburst type=button aria-label="Inspect generated image"><img id=sunburstPreview alt="Generated image"></button>
-<div><small id=sunburstDimensions aria-live=polite></small><small id=sunburstUsage role=status></small><div class=workflow-tools><button id=sunburstUse type=button></button><button id=sunburstReference type=button>Use as reference</button><button id=sunburstDownload type=button>Save PNG</button></div><small id=sunburstReferenceStatus role=status></small></div>
+<div><small id=sunburstDimensions aria-live=polite></small><small id=sunburstModelUsed></small><small id=sunburstUsage role=status></small><div class=workflow-tools><button id=sunburstUse type=button></button><button id=sunburstReference type=button>Use as reference</button><button id=sunburstDownload type=button>Save PNG</button></div><small id=sunburstReferenceStatus role=status></small></div>
 </section>
 <div class=gpt-export-tools><div id=gptEditInputs hidden>
 <label class=gpt-intent>Send to GPT <select id=gptEditScope><option value=crop>Mask crop with context</option><option value=full>Full image</option></select></label>

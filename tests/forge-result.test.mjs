@@ -9,7 +9,7 @@ const hooks = registerHooks({
  load(url, context, next) {
   if (url === 'node:http') return {
    shortCircuit: true, format: 'module',
-   source: 'export function createServer(handler) { globalThis.route = handler; return { listen() {} } }',
+   source: 'export function createServer(handler) { globalThis.route = handler; return { on() {}, listen() {} } }',
   }
   if (url.endsWith('/providers/assistant.mjs')) return { shortCircuit: true, format: 'module', source: '' }
   return next(url, context)

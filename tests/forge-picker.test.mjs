@@ -144,7 +144,22 @@ for(let k=0;k<base.length;k+=4) if (!mask.data[k]) {
 }
 console.log('Editor handlers: painted mask, applied second seed 987, exported 131x87 PNG, 0 changed of',outside,'outside pixels.')
 
-fixture = async () => ({ images:[one,await solid(19,64)], info:{index_of_first_image:0,all_seeds:[187]} })
+byId('target').click()
+assert.deepEqual((await exported('saveCanvas')).data,output.data)
+choose(0)
+control('apply').click()
+assert.equal((await exported('save')).data[center],77)
+choose(1)
+control('apply').click()
+assert.deepEqual((await exported('save')).data,output.data)
+assert.equal(calls,1)
+
+fixture = async ({init_images}) => {
+ const sent=decodePNG(Uint8Array.from(Buffer.from(init_images[0].split(',').at(-1),'base64')).buffer)
+ const index=(Math.floor(sent.h/2)*sent.w+Math.floor(sent.w/2))*4
+ assert.deepEqual([...sent.data.subarray(index,index+4)],[222,222,222,222])
+ return {images:[one,await solid(19,64)],info:{index_of_first_image:0,all_seeds:[187]}}
+}
 await generate()
 assert.match(control('warnings').textContent,/Ambiguous/)
 assert.match(control('reported').textContent,/Reported seed: Unknown/)
@@ -174,12 +189,15 @@ console.log('Unknown provenance, dimensions, stale feather/mask, single image, i
 byId('qredo').click()
 await generate()
 choose(0)
+byId('target').click()
+const acceptedTarget=(await exported('saveCanvas')).data
 const replacement = byId('files').children[2].querySelector('input')
 replacement.files = [new File([await png(base,w,h)], 'manual.png')]
 await replacement.onchange()
 control('apply').click()
 assert.match(control('job').textContent,/changed/)
-assert.deepEqual((await exported('save')).data,base)
+const currentMask=(await exported('saveMask')).data
+assert.deepEqual((await exported('save')).data,blend({data:acceptedTarget,w,h,amount:3,mask:Uint8Array.from({length:w*h},(_,i)=>currentMask[i*4]?1:0)},{data:base}))
 fixture = () => {
  byId('qundo').click()
  return { images:[one] }
@@ -281,6 +299,19 @@ strokeSketch(brushState,point,point,{...brush,tool:'spray',softness:0},random)
 const specks=brushState.sketch.filter(Boolean).length
 assert.ok(specks>0 && specks<painted.filter(Boolean).length)
 assert.equal(brushState.sketch[at(21,20)],0)
+
+brushState.sketch.fill(0)
+const translucent={...brush,opacity:.5,strokeCoverage:new Map()}
+const lightPen={...point,pressure:.25}
+const firmPen={...point,pressure:1}
+strokeSketch(brushState,lightPen,lightPen,translucent)
+assert.equal(brushState.sketch[at(20,20)]>>>24,32)
+strokeSketch(brushState,lightPen,firmPen,translucent)
+strokeSketch(brushState,firmPen,firmPen,translucent)
+assert.equal(brushState.sketch[at(20,20)]>>>24,128)
+assert.equal(brushState.sketch[at(21,20)],0)
+strokeSketch(brushState,point,point,{...translucent,strokeCoverage:new Map()})
+assert.equal(brushState.sketch[at(20,20)]>>>24,192)
 
 const flat = {w:2048,h:64,data:new Uint8ClampedArray(2048*64*4).fill(127),mask:new Uint8Array(2048*64).fill(1)}
 const gaussian = prepareRegion(flat,flat.data,'standard',0,16,'whole',{...noise,amount:.1,opacity:1})
