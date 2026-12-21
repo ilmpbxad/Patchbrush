@@ -42,6 +42,15 @@ export async function generate({intent,prompt,quality,images,mask,model=defaultI
   body:JSON.stringify(request),redirect:'error',signal:AbortSignal.timeout(300000),
  })
  if(!response.ok){
+  const error=(await response.json().catch(()=>null))?.error
+  if(error?.code==='moderation_blocked'||error?.code==='content_policy_violation'){
+   const {categories,moderation_stage:stage}=error.moderation_details??{}
+   const category=Array.isArray(categories)&&categories.includes('sexual')
+    ?' OpenAI flagged sexual content.':''
+   const explanation=stage==='input'?' The block occurred while checking the prompt or supplied images.':
+    stage==='output'?' The block occurred while checking the generated image.':''
+   throw Error('OpenAI blocked this image request during a safety check.'+category+explanation)
+  }
   const detail=response.status===429?'Check API balance and rate limits.':response.status===401||response.status===403
    ?'Check the API key and access to the selected image model.':'Check model access and image input limits.'
   throw Error(imageModels[model].label+' returned HTTP '+response.status+'. '+detail)

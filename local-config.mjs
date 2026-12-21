@@ -57,6 +57,19 @@ export function configurationSummary(limits,saved=readConfig()){
  }
 }
 let writes=Promise.resolve()
+async function writeConfig(saved){
+ const temporary=join(dirname(file),'.patchbrush-local-'+randomUUID()+'.tmp')
+ try{
+  await writeFile(temporary,JSON.stringify(saved,null,2)+'\n',{flag:'wx',mode:0o600})
+  await rename(temporary,file)
+ }catch{throw Error('Could not save Patchbrush.local.json.')}
+ finally{await unlink(temporary).catch(()=>{})}
+}
+export function saveForgeLauncher(launcher){
+ const task=writes.then(()=>writeConfig({...readConfig(),forgeLauncher:launcher}))
+ writes=task.catch(()=>{})
+ return task
+}
 export function saveLocalConfig(body,limits){
  const task=writes.then(async()=>{
   const saved=readConfig()
@@ -81,12 +94,7 @@ export function saveLocalConfig(body,limits){
    if(typeof value!=='string'||!value.trim()||value.length>512||!/^[^\s]+$/.test(value))throw Error('Enter an API key without whitespace.')
    saved[field]=value
   }
-  const temporary=join(dirname(file),'.patchbrush-local-'+randomUUID()+'.tmp')
-  try{
-   await writeFile(temporary,JSON.stringify(saved,null,2)+'\n',{flag:'wx',mode:0o600})
-   await rename(temporary,file)
-  }catch{throw Error('Could not save Patchbrush.local.json.')}
-  finally{await unlink(temporary).catch(()=>{})}
+  await writeConfig(saved)
   localConfig.chatKey=saved.chatKey
   localConfig.imageKey=saved.imageKey
   return configurationSummary(limits,saved)

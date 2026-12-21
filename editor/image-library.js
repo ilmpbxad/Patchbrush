@@ -7,24 +7,32 @@ const workflowNames={txt2img:'Text to image',inpaint:'Inpaint',img2img:'Image to
 
 function folderDB(){
  return new Promise((resolve,reject)=>{
-  const request=indexedDB.open('patchbrush-image-library',1)
-  request.onupgradeneeded=()=>request.result.createObjectStore('roots',{keyPath:'id'})
+  const request=indexedDB.open('patchbrush-image-library',2)
+  request.onupgradeneeded=()=>{
+   const db=request.result
+   if(!db.objectStoreNames.contains('roots'))db.createObjectStore('roots',{keyPath:'id'})
+   db.createObjectStore('captions',{keyPath:'key'})
+  }
   request.onsuccess=()=>resolve(request.result)
   request.onerror=()=>reject(request.error)
  })
 }
-async function folders(action){
+async function libraryStorage(store,mode,action){
  const db=await folderDB()
  try{
   return await new Promise((resolve,reject)=>{
-   const tx=db.transaction('roots','readwrite')
-   const request=action(tx.objectStore('roots'))
-   tx.oncomplete=()=>resolve(request.result)
+   const tx=db.transaction(store,mode)
+   const request=action(tx.objectStore(store))
+   tx.oncomplete=()=>resolve(request?.result)
    tx.onerror=()=>reject(tx.error)
    tx.onabort=()=>reject(tx.error)
   })
  }finally{db.close()}
 }
+const folders=action=>libraryStorage('roots','readwrite',action)
+const saveCaptions=entries=>libraryStorage('captions','readwrite',store=>{
+ for(const [key,description] of entries)store.put({key,description})
+})
 async function listPNGs(handle,prefix,files,paths){
  for await(const entry of handle.values()){
   const path=prefix+entry.name
@@ -74,10 +82,10 @@ export function connectImageLibrary(dialog,editor){
    <div class="library-recipe-actions">
     <button type="button" data-open-file>Open PNG</button><input type="file" data-file-input accept="image/png" hidden>
     <label>Workflow <select data-workflow>${Object.entries(workflowNames).map(([mode,label])=>'<option value="'+mode+'">'+label+'</option>').join('')}</select></label>
-    <button type="button" data-open-workflow title="Open the image without loading its recorded settings" disabled>Open image in workflow</button>
+    <button type="button" data-open-workflow title="Open the image in the workflow chosen above" disabled>Open image in workflow</button>
     <button type="button" data-open-prompts disabled>Open image + prompts</button>
     <button type="button" data-load-prompts disabled>Load prompts only</button>
-    <button type="button" data-load-recipe title="Load compatible settings from the selected PNG recipe" disabled>Load recipe into workflow</button>
+    <button type="button" data-load-recipe title="Load compatible settings from the selected PNG recipe into the active Forge workflow tab" disabled>Load recipe into workflow</button>
     <button type="button" data-copy-recipe disabled>Copy image recipe</button>
    </div>
    <div class="library-recipe-actions" aria-label="Image actions">
@@ -100,6 +108,16 @@ export function connectImageLibrary(dialog,editor){
  let initialized, outputScan, records=[], page=0, lastPage=0, thumbURLs=[], previewURL, picked, pickedEdit, text='', recipe, selectionId=0, searches=0, draft, draftRevision=0,visionConfig,visionController,setupTimer,setupObserved=false
  const captions=new Map()
  try{for(const entry of JSON.parse(localStorage.getItem(captionKey)??'[]'))captions.set(...entry)}catch{}
+ const captionsReady=(async()=>{
+  try{
+   const legacy=[...captions]
+   for(const {key,description} of await libraryStorage('captions','readonly',store=>store.getAll()))captions.set(key,description)
+   if(legacy.length){
+    await saveCaptions(legacy.map(([key])=>[key,captions.get(key)]))
+    localStorage.removeItem(captionKey)
+   }
+  }catch{ /* Captions remain available in memory if browser storage is unavailable. */ }
+ })()
  const workflow=el('workflow'), directories=el('root'), subfolders=el('subfolder')
  const promptFields=['prompt','negative']
  const hasRecordedPrompts=()=>promptFields.some(field=>typeof recipe?.settings[field]==='string')
@@ -341,9 +359,8 @@ export function connectImageLibrary(dialog,editor){
   const prior=new Map(records.filter(record=>record.root===outputsId).map(record=>[record.path,record.file]))
   records=records.filter(record=>record.root!==outputsId)
   for(const entry of files){
-   const [mode,date]=entry.path.split('/')
-   root.paths.add(mode+'/')
-   root.paths.add(mode+'/'+date+'/')
+   const segments=entry.path.split('/')
+   for(let depth=1;depth<segments.length;depth++)root.paths.add(segments.slice(0,depth).join('/')+'/')
    const url='/api/outputs/'+entry.path
    const read=async(range)=>{
     const result=await fetch(url,range?{headers:{Range:range}}:undefined)
@@ -360,6 +377,7 @@ export function connectImageLibrary(dialog,editor){
   folderOptions();render()
  }
  async function initialize(){
+  await captionsReady
   try{
    for(const root of await folders(store=>store.getAll())){
     roots.set(root.id,root)
@@ -415,7 +433,7 @@ export function connectImageLibrary(dialog,editor){
   button.disabled=Boolean(setup?.installing)
   button.textContent=setup?.error?'Retry visual search setup':'Set up visual search'
   el('visual-search').disabled=!config.model
-  if(config.model)el('visual-search').title='Describe up to eight PNGs locally in the selected folder.'
+  if(config.model)el('visual-search').title='Search the selected folder and its subfolders using local image descriptions.'
   if(setup?.installing){
    setupObserved=true
    const progress=setup.progress
@@ -462,7 +480,7 @@ export function connectImageLibrary(dialog,editor){
  }
  async function searchVisual(query){
   show(true)
-  await Promise.all([initialized,outputScan])
+  await Promise.all([initialized,outputScan,captionsReady])
   if(visionController)return
   if(!visionConfig?.model){
    const response=await fetch('/api/vision/status').catch(()=>null)
@@ -473,43 +491,53 @@ export function connectImageLibrary(dialog,editor){
   if(!location){announce('Choose one location or subfolder for visual search.');return}
   if(typeof query==='string')el('search').value=query
   if(!queryWords(el('search').value).length){announce('Enter a description to search for.');return}
-  const candidates=records.filter(record=>matchRoot(record)&&!captions.has(captionIndex(record)))
-   .sort((a,b)=>b.file.lastModified-a.file.lastModified).slice(0,visionConfig.limit)
+  const scoped=records.filter(matchRoot)
+  const candidates=scoped.filter(record=>!captions.has(captionIndex(record))).sort((a,b)=>b.file.lastModified-a.file.lastModified)
   if(!candidates.length){page=0;render();announce('Showing matches from cached local descriptions.');return}
   const controller=new AbortController()
   visionController=controller
   el('visual-search').disabled=false
   el('visual-search').textContent='Cancel visual search'
   el('visual-progress').hidden=false
-  el('visual-phase').textContent='Preparing image previews…'
+  const progress=el('visual-progress').querySelector('progress')
+  progress.max=scoped.length
+  let checked=scoped.length-candidates.length,missing=0,unreadable=0,stored=true
+  progress.value=checked
+  const limit=visionConfig.limit||8
+  page=0;render();announce('')
   try{
-   const previews=[],keys=[]
-   for(const record of candidates){
-    if(controller.signal.aborted)return
-    try{
-     previews.push(await jpegPreview(record))
-     keys.push(captionIndex(record))
-    }catch{ /* A changed or damaged PNG does not stop the rest of the search. */ }
+   for(let offset=0;offset<candidates.length;offset+=limit){
+    const batch=candidates.slice(offset,offset+limit),previews=[],keys=[]
+    el('visual-phase').textContent=`Visual search · ${checked} of ${scoped.length} PNGs checked. Waits for Forge if busy.`
+    for(const record of batch){
+     controller.signal.throwIfAborted()
+     try{
+      previews.push(await jpegPreview(record))
+      keys.push(captionIndex(record))
+     }catch{unreadable++}
+    }
+    controller.signal.throwIfAborted()
+    if(previews.length){
+     const response=await fetch('/api/vision/describe',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({images:previews}),signal:controller.signal})
+     const result=await response.json()
+     if(!response.ok)throw Error(result.error)
+     if(!Array.isArray(result.descriptions)||result.descriptions.length!==keys.length)throw Error('The local model returned incomplete descriptions.')
+     const entries=keys.map((key,index)=>[key,String(result.descriptions[index]??'').trim().toLowerCase()])
+     for(const [key,description] of entries){
+      if(!description)missing++
+      captions.set(key,description)
+     }
+     try{await saveCaptions(entries)}catch{stored=false}
+    }
+    checked+=batch.length
+    progress.value=checked
+    render()
    }
-   if(!previews.length){announce('No readable PNG previews in this selection.');return}
-   el('visual-phase').textContent='Visual search in progress · '+previews.length+' '+(previews.length===1?'preview':'previews')+'. Waits for Forge if busy.'
-   announce('')
-   const response=await fetch('/api/vision/describe',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({images:previews}),signal:controller.signal})
-   const result=await response.json()
-   if(!response.ok)throw Error(result.error)
-   if(!Array.isArray(result.descriptions)||result.descriptions.length!==keys.length)throw Error('The local model returned incomplete descriptions.')
-   let missing=0
-   for(const [index,key] of keys.entries()){
-    const description=String(result.descriptions[index]??'').trim()
-    if(!description)missing++
-    captions.set(key,description.toLowerCase())
-   }
-   while(captions.size>512)captions.delete(captions.keys().next().value)
-   try{localStorage.setItem(captionKey,JSON.stringify([...captions]))}catch{}
-   page=0;render()
-   announce('Checked '+previews.length+' previews. '+(missing?missing+' had no description. ':'')+'Run visual search again to check more from this folder.')
-  }catch(error){if(dialog.open)announce(controller.signal.aborted?'Visual search cancelled.':error.message)}
+   announce(`Visual search complete. Checked ${checked} PNGs including cached descriptions.`+
+    (unreadable?` ${unreadable} could not be read.`:'')+(missing?` ${missing} had no description.`:'')+
+    (stored?'':' New descriptions are available for this session only.'))
+  }catch(error){if(dialog.open)announce(controller.signal.aborted?`Visual search cancelled after ${checked} of ${scoped.length} PNGs. Search again to continue.`:error.message)}
   finally{
    visionController=null
    el('visual-progress').hidden=true
@@ -593,8 +621,8 @@ export function connectImageLibrary(dialog,editor){
   folderOptions();page=0;render()
   announce('Location removed from Patchbrush.')
  }
- directories.onchange=()=>{searches++;subfolders.value='';folderOptions();page=0;render()}
- for(const name of ['search','sort','subfolder'])el(name).oninput=()=>{searches++;page=0;render()}
+ directories.onchange=()=>{visionController?.abort();searches++;subfolders.value='';folderOptions();page=0;render()}
+ for(const name of ['search','sort','subfolder'])el(name).oninput=()=>{if(name==='subfolder')visionController?.abort();searches++;page=0;render()}
  el('search').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();search()}}
  el('search-recipes').onclick=()=>search()
  el('visual-search').onclick=()=>visionController?visionController.abort():searchVisual()
@@ -662,14 +690,15 @@ export function connectImageLibrary(dialog,editor){
  el('open-prompts').onclick=()=>loadPrompts(true)
  el('load-prompts').onclick=()=>loadPrompts(false)
  el('load-recipe').onclick=async()=>{
-  const id=selectionId,mode=workflow.value
+  const id=selectionId,mode=editor.activeRecipeWorkflow()
+  if(!mode){el('recipe-status').textContent='Open a Forge workflow tab to load this recipe.';return}
   try{
    const controller=editor.controller(mode)
    await controller.prepare()
    if(id!==selectionId||!recipe)return
    const {apply,skipped}=planRecipe(recipe,controller,mode)
    for(const [key,value] of apply)controller.set(key,value)
-   el('recipe-status').textContent='Loaded '+apply.length+' recorded settings. '+(skipped.length?'Skipped: '+skipped.join(', ')+'. ':'')+'No generation started.'
+   el('recipe-status').textContent='Loaded '+apply.length+' recorded settings into '+workflowNames[mode]+'. '+(skipped.length?'Skipped: '+skipped.join(', ')+'. ':'')+'No generation started.'
   }catch(error){el('recipe-status').textContent=error.message}
  }
  dialog.addEventListener('close',()=>{if(!dialog.open){visionController?.abort();clearTimeout(setupTimer);urlsOff();releasePreview();hideDraft()}})

@@ -1,7 +1,7 @@
 import { localConfig, forgeOrigin } from '../local-config.mjs'
 import { softInpaintingFields } from '../editor/commands.js'
 
-import { hiresDimensions, standaloneLatentUpscaler } from '../editor/hires.js'
+import { hiresDimensions, standaloneLatentUpscaler, parseHiresModules } from '../editor/hires.js'
 
 export { forgeOrigin }
 const softScriptName = 'soft inpainting'
@@ -96,6 +96,8 @@ function uiDefaults(config, samplers, schedulers, models) {
   else if(typeof value==='string'||Number.isFinite(value))generation[name]=value
  }
  const checkpoint=values.get('hr_checkpoint')
+ const hiresModules=values.get('hr_vae_te')
+ if(Array.isArray(hiresModules))generation.hiresModules=hiresModules.includes('Use same choices')?'':JSON.stringify(hiresModules)
  const matchingModels=models.filter(({title,model_name,hash})=>{
   const short=title.split(/[\\/]/).at(-1).replace(/\.[^.\s]+(?=\s\[[^\]]+\]$|$)/,'')
   return [title,model_name,short,hash].includes(checkpoint)
@@ -118,12 +120,13 @@ function uiDefaults(config, samplers, schedulers, models) {
 }
 
 export async function capabilities() {
- const [models, samplers, schedulers, options, config, scripts, upscalers, latent] = await Promise.all([
+ const [models, samplers, schedulers, options, config, scripts, upscalers, latent, modules] = await Promise.all([
   ...['sd-models', 'samplers', 'schedulers', 'options'].map(path => forge(path)),
   forge('config').catch(() => null),
   forge('script-info').catch(() => null),
   forge('upscalers').catch(() => []),
   forge('latent-upscale-modes').catch(() => []),
+  installedModules().catch(() => null),
  ])
  const soft = findSoftInpainting(scripts)
  const defaults = Array.isArray(config?.components) ? uiDefaults(config, samplers, schedulers, models) : null
@@ -140,6 +143,7 @@ export async function capabilities() {
    ...models.map(model => ({ value: model.title, label: model.title })),
   ],
   samplers: samplers.map(sampler => ({ value: sampler.name, label: sampler.name })),
+  hiresModules:modules,
   schedulers: schedulers.map(scheduler => ({ value: scheduler.name, label: scheduler.label || scheduler.name })),
   upscalers:{
    pixel:upscalers.filter(item=>item.name!=='None').map(item=>item.name),
@@ -150,6 +154,12 @@ export async function capabilities() {
   defaults,
   softInpainting: Boolean(soft),
  }
+}
+
+async function installedModules(){
+ const modules=await forge('sd-modules')
+ if(!Array.isArray(modules))throw Error('Forge did not return its VAE and text encoder inventory.')
+ return [...new Set(modules.flatMap(item=>typeof item?.model_name==='string'&&item.model_name?[item.model_name]:[]))]
 }
 
 function findSoftInpainting(scripts) {
@@ -201,11 +211,17 @@ export async function createResult(job) {
  const settings=job.settings
  const extra={enable_hr:settings.hiresEnabled==='on'}
  if(extra.enable_hr){
-  const output=hiresDimensions(job.width,job.height,settings)
+  const output=hiresDimensions(job.width,job.height,settings,true)
   if(!output)throw Error('Invalid Hires Fix dimensions.')
+  const modules=parseHiresModules(settings.hiresModules)
+  if(!modules)throw Error('Invalid Hires VAE / Text Encoder choices.')
+  if(modules.length&&modules[0]!=='Use same choices'){
+   const available=await installedModules()
+   if(modules.some(name=>!available.includes(name)))throw Error('A selected Hires VAE / Text Encoder is unavailable in Forge.')
+  }
   Object.assign(extra,{
    // Forge Neo checks membership in this list during the second pass.
-   hr_additional_modules:['Use same choices'],
+   hr_additional_modules:modules,
    hr_checkpoint_name:settings.hiresCheckpoint||undefined,
    hr_sampler_name:settings.hiresSampler||undefined,
    hr_scheduler:settings.hiresScheduler||undefined,
@@ -223,6 +239,57 @@ export function img2imgResult({width,height,image,settings}) {
  return runGeneration('img2img',{width,height,settings},{
   init_images:[image],resize_mode:Number(settings.resizeMode),denoising_strength:Number(settings.denoise),include_init_images:false,
  },Number(settings.batchSize??1))
+}
+
+export async function refineSelectedResult({id,width,height,image,settings},cancelled) {
+ const config=await forge('config')
+ const action=config.dependencies?.find(item=>item.api_name==='txt2img_upscale'&&item.js==='submit_txt2img_upscale')
+ const components=new Map(config.components.map(component=>[component.id,component]))
+ const inputs=action?.inputs.map(key=>components.get(key)?.props)
+ if(inputs?.[1]?.elem_id!=='txt2img_gallery'||inputs[3]?.elem_id!=='generation_info_txt2img'||
+    !inputs.some(props=>props?.elem_id==='hr_vae_te'))throw Error('Forge does not expose the supported native selected-image Hires Fix action.')
+ const modules=parseHiresModules(settings.hiresModules)
+ if(!modules||modules[0]!=='Use same choices'&&modules.length&&
+    modules.some(name=>!inputs.find(props=>props?.elem_id==='hr_vae_te').choices?.some(choice=>(Array.isArray(choice)?choice[1]:choice)===name)))
+  throw Error('Choose available Hires VAE / Text Encoder modules.')
+ const overrides={
+  txt2img_prompt:settings.prompt,txt2img_neg_prompt:settings.negative,txt2img_styles:[],
+  txt2img_batch_count:1,txt2img_batch_size:1,txt2img_cfg_scale:+settings.cfg,txt2img_distilled_cfg_scale:+settings.distilledCfg,
+  txt2img_width:width,txt2img_height:height,'txt2img_hr-checkbox':true,txt2img_denoising_strength:+settings.hiresDenoise,
+  txt2img_hr_scale:+settings.hiresScale,txt2img_hr_upscaler:settings.hiresUpscaler,txt2img_hires_steps:+settings.hiresSteps,
+  txt2img_hr_resize_x:+settings.hiresWidth,txt2img_hr_resize_y:+settings.hiresHeight,
+  hr_checkpoint:settings.hiresCheckpoint||'Use same checkpoint',hr_vae_te:modules,
+  hr_sampler:settings.hiresSampler||'Use same sampler',hr_scheduler:settings.hiresScheduler||'Use same scheduler',
+  hires_prompt:settings.hiresPrompt??'',hires_neg_prompt:settings.hiresNegative??'',
+  txt2img_hr_cfg:+settings.hiresCfg,txt2img_hr_distilled_cfg:+settings.hiresDistilledCfg,
+  txt2img_override_settings:settings.checkpoint?['Model hash: '+settings.checkpoint]:[],script_list:'None',
+  txt2img_steps:+settings.steps,txt2img_sampling:settings.sampler,txt2img_scheduler:settings.scheduler,
+ }
+ const upload=new FormData()
+ upload.append('files',new Blob([Buffer.from(image,'base64')],{type:'image/png'}),'patchbrush-hires-source.png')
+ const uploaded=await fetch(forgeOrigin+'/upload',{method:'POST',body:upload,redirect:'error',signal:AbortSignal.timeout(30_000)})
+ if(!uploaded.ok)throw Error('Forge could not load the selected image for Hires Fix.')
+ const [path]=await uploaded.json()
+ if(typeof path!=='string'||!path)throw Error('Forge did not return a source image path.')
+ if(cancelled())return
+ const data=inputs.map(props=>Object.hasOwn(overrides,props?.elem_id)?overrides[props.elem_id]:props?.value??null)
+ data[0]='task('+id+')'
+ data[1]=[{image:{path,meta:{_type:'gradio.FileData'}},caption:null}]
+ data[2]=0
+ const variationSeed=/^\d{1,10}$/.test(settings.variationSeed??'')&&Number(settings.variationSeed)<=4294967295?Number(settings.variationSeed):-1
+ data[3]=JSON.stringify({index_of_first_image:0,infotexts:[`Seed: ${settings.seed}, Variation seed: ${variationSeed}, Size: ${width}x${height}`]})
+ const run=await fetch(forgeOrigin+'/run/txt2img_upscale',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({data,fn_index:action.id}),redirect:'error',signal:AbortSignal.timeout(30*60_000)})
+ if(!run.ok)throw Error('Forge native Hires Fix returned HTTP '+run.status+'.')
+ const [gallery,generationInfo]= (await run.json()).data??[]
+ const output=gallery?.value?.at(-1)?.image??(Array.isArray(gallery)?gallery.at(-1)?.image:null)
+ if(!output?.path||output.path===path)throw Error('Forge native Hires Fix returned no new image. Check the Forge console for details.')
+ const file=await fetch(forgeOrigin+'/file='+encodeURIComponent(output.path),{redirect:'error',signal:AbortSignal.timeout(30_000)})
+ if(!file.ok)throw Error('Could not retrieve the native Hires Fix result from Forge.')
+ const raw=Buffer.from(await file.arrayBuffer()).toString('base64')
+ const infotext=JSON.parse(generationInfo||'{}').infotexts?.at(-1)
+ const response={images:[raw],info:{index_of_first_image:0,all_seeds:[+settings.seed],infotexts:[infotext]}}
+ return {image:raw,response,...provenance(response,1)}
 }
 
 export async function upscaleResult({image,settings}){

@@ -13,7 +13,7 @@ import { PROCESSING_BUDGET, MIN_PROCESSING_PERCENT, MAX_PROCESSING_PERCENT, MAX_
 import { generationFields, softInpaintingFields } from './editor/commands.js'
 
 import { archiveDate, finishEdit, listOutputs, matchOutputPath, readEdit, saveEditPart, saveForgeResults, saveOutput, serveOutput } from './outputs.mjs'
-import { extrasDimensions, hiresDimensions, standaloneLatentUpscaler } from './editor/hires.js'
+import { extrasDimensions, hiresDimensions, standaloneLatentUpscaler, parseHiresModules } from './editor/hires.js'
 
 const host = '127.0.0.1'
 const port = Number(process.env.PATCHBRUSH_PORT || 7870)
@@ -21,8 +21,9 @@ const origin = 'http://' + host + ':' + port
 const localHost = host + ':' + port
 const assets = new Map([
  ['/', ['index.html', 'text/html']],
+ ['/Patchbrush.ico', ['Patchbrush.ico', 'image/vnd.microsoft.icon']],
  ['/editor/editor.css', ['editor/editor.css', 'text/css']],
- ...['ui', 'upng', 'png', 'pixels', 'generation', 'creation', 'forge-client', 'assistant', 'commands', 'hires', 'settings', 'recipe-copy', 'image-recipe', 'image-library', 'gpt-images', 'local-config'].map(name => {
+ ...['ui', 'upng', 'png', 'pixels', 'generation', 'creation', 'forge-client', 'assistant', 'commands', 'hires', 'settings', 'recipe-copy', 'image-recipe', 'image-library', 'gpt-images', 'local-config', 'logo-overlay'].map(name => {
   const file = 'editor/' + name + '.js'
   return ['/' + file, [file, 'text/javascript']]
  }),
@@ -90,10 +91,13 @@ function validJob(body, creating, refining, editing) {
  if (creating) {
   if(refining && (typeof image!=='string'||!image.startsWith('iVBORw0KGgo')))return false
   if(!refining&&(width*height>2_097_152||!settings.prompt.trim()||![undefined,'on','off'].includes(settings.hiresEnabled)))return false
+  if(body.selectedHires!==undefined&&(!body.selectedHires||refining||settings.hiresEnabled!=='on'||
+   settings.count!=='1'||settings.batchSize!=='1'||Number(settings.seed)<0||typeof image!=='string'||!image.startsWith('iVBORw0KGgo')))return false
   if(!refining&&settings.hiresEnabled!=='on')return true
   return (refining || [['hiresCheckpoint',1024],['hiresSampler',1024],['hiresScheduler',1024],['hiresPrompt',20000],['hiresNegative',20000]].every(([key,max])=>
    settings[key]===undefined || typeof settings[key]==='string' && settings[key].length<=max)) &&
-   Boolean(hiresDimensions(width,height,settings)) &&
+   (refining||parseHiresModules(settings.hiresModules)!==null) &&
+   Boolean(hiresDimensions(width,height,settings,!refining)) &&
    typeof settings.hiresUpscaler==='string' && settings.hiresUpscaler.length>0 && settings.hiresUpscaler.length<=1024 &&
    validNumbers(settings,[['hiresSteps',0,150,true],['hiresDenoise',0,1],['hiresCfg',0,30],['hiresDistilledCfg',0,30]])
  }
@@ -358,7 +362,7 @@ const server = createServer(async (request, response) => {
    job.started = true
    let result
    try {
-    result = await (editing ? forge.img2imgResult(body) : refining ? body.settings.extrasOperation==='upscale'?forge.upscaleResult(body):forge.refineResult(body,()=>job.cancelled) : creating ? forge.createResult(body) : forge.generateResult(body))
+    result = await (editing ? forge.img2imgResult(body) : refining ? body.settings.extrasOperation==='upscale'?forge.upscaleResult(body):forge.refineResult(body,()=>job.cancelled) : creating ? body.selectedHires?forge.refineSelectedResult(body,()=>job.cancelled):forge.createResult(body) : forge.generateResult(body))
    } catch (error) {
     if (!job.cancelled) throw error
    }
@@ -366,10 +370,10 @@ const server = createServer(async (request, response) => {
    if(job.cancelled)return reply(response,200,{cancelled:true})
    const stamp=archiveDate()
    if(creating){
-    const mode=editing?'img2img':refining?'extras':'txt2img'
-    const expected=refining&&body.settings.extrasOperation==='upscale'?
+    const mode=editing?'img2img':refining?(body.settings.extrasOperation==='upscale'?'upscale-only':'extras'):'txt2img'
+    const expected=body.selectedHires?{}:refining&&body.settings.extrasOperation==='upscale'?
      (Number(body.settings.hiresWidth)&&body.settings.extrasCrop==='on'?extrasDimensions(body.width,body.height,body.settings):{}):
-     refining||body.settings.hiresEnabled==='on'?hiresDimensions(body.width,body.height,body.settings):body
+     refining||body.settings.hiresEnabled==='on'?hiresDimensions(body.width,body.height,body.settings,!refining):body
     result.archive=await saveForgeResults(result,mode,stamp,job.id,expected?.width,expected?.height)
    }else{
     for(const [id,pending] of inpaintArchives)if(pending.expires<Date.now())inpaintArchives.delete(id)

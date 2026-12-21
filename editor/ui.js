@@ -9,6 +9,7 @@ import { parseImageRecipe, planRecipe, pngRecipe } from './image-recipe.js'
 import { connectImageLibrary } from './image-library.js'
 import { mountRecipeCopy, recipeValues } from './recipe-copy.js'
 import { commandLabel, startsGeneration, validCommands } from './commands.js'
+import { connectLogoOverlay } from './logo-overlay.js'
 const $=id=>document.getElementById(id), view=$('view')
 const states=[{size:40,amount:8,camera:{}},{size:30,amount:12,camera:{}}]
 const primaryReference=states[1]
@@ -47,15 +48,19 @@ function draw(){
  $('imageRecipeButton').textContent=visibleImage()||canvasView==='live'&&reviewFrame?.recipe?'Image recipe':'Open PNG recipe'
  const render=creationViews[canvasView]
  $('saveCanvas').disabled=!visibleOutputSave()
+ $('logoOverlay').disabled=$('saveCanvas').disabled
  $('clearCanvas').disabled=creating?Boolean(render.running||!(render.carry||render.frame||render.source)):Boolean(mode||!s.data||$('generation').classList.contains('generating'))
  if(creating){
   $('empty').hidden=Boolean(render.running||render.frame||render.source||render.carry)
   $('empty').innerHTML='<strong>Open an image</strong>Click here or drop a file.'
  }
- const review = creating ? render.carry?null:render.frame : canvasView === 'live' ? reviewFrame : null
+ const creationLive = creating&&render.running?render.live:null
+ const review = creating ? render.carry||creationLive?null:render.frame : canvasView === 'live' ? reviewFrame : null
  if(creating) $('stage').setAttribute('data-creation','')
  else $('stage').removeAttribute('data-creation')
  $('creationActions').hidden=!creating||(!render?.frame&&!render?.archiveText)
+ $('runSelectedHires').hidden=canvasView!=='create'||!render?.frame||Boolean(render.carry)
+ $('runSelectedHires').disabled=Boolean(render?.running||creationViews.hires.running)
  $('archiveStatus').textContent=render?.archiveText??''
  $('canvasEditActions').hidden=creating
  $('extendCanvas').hidden=Boolean(mode)
@@ -63,15 +68,16 @@ function draw(){
  $('revertCanvas').hidden=Boolean(mode)||!lastExtension||lastExtension.extended!==s.data
  $('previewNav').hidden = !review || review.count < 2
  if (!$('previewNav').hidden) {
-  $('previewPrev').disabled = review.index === 0
-  $('previewNext').disabled = review.index === review.count-1
+  const position = `${review.index+1} / ${review.count}`
+  if($('previewPosition').textContent!==position)$('previewPosition').textContent=position
  }
  if (creating) {
   view.hidden = !render.frame && !render.live && !render.source && !render.carry
   placeholder.hidden = !view.hidden || !$('empty').hidden
   if (!placeholder.hidden) placeholder.textContent = render.running ?
    'Waiting for a Forge preview frame…' : (canvasView!=='create'?'Open a source image or send a result from another workflow.':'Enter a prompt in Text to Image and click Generate.')
-  if(render.carry)showLiveFrame(render.carry.image)
+  if(creationLive)showLiveFrame(creationLive)
+  else if(render.carry)showLiveFrame(render.carry.image)
   else if (render.frame) {
    const {data,w,h}=render.frame.image
    show(view,data,w,h)
@@ -225,7 +231,7 @@ function undo(){
 }
 $('qundo').onclick=undo
 window.onkeydown = e => {
- if (shortcutGuide.open || $('outputInspector')?.open || assistantDialog.contains?.(e.target) || $('imageLibraryDialog')?.open || $('extendCanvasDialog')?.open || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
+ if (shortcutGuide.open || $('outputInspector')?.open || $('logoDialog')?.open || assistantDialog.contains?.(e.target) || $('imageLibraryDialog')?.open || $('extendCanvasDialog')?.open || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
  if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
  const key = e.key.toLowerCase()
  if ((key==='x'||key==='z') && typeof canvasView!=='undefined' && isCreationView()) return
@@ -626,7 +632,7 @@ resizeHandle('assistantSideResize',{
 })
 
 function shortcuts(e){
- if (e.defaultPrevented || $('outputInspector')?.open || $('gptAlignDialog')?.open || shortcutGuide.open || assistantDialog.contains?.(e.target) || $('imageLibraryDialog')?.open || $('extendCanvasDialog')?.open) return
+ if (e.defaultPrevented || $('outputInspector')?.open || $('logoDialog')?.open || $('gptAlignDialog')?.open || shortcutGuide.open || assistantDialog.contains?.(e.target) || $('imageLibraryDialog')?.open || $('extendCanvasDialog')?.open) return
  const k=e.key.toLowerCase()
  if(k==='escape'&&expanded&&!document.fullscreenElement){screenState(false);return}
  if(e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||['TEXTAREA','SELECT'].includes(e.target.tagName)||e.target.tagName==='INPUT'&&e.target.type!=='range'||stroke||drag)return
@@ -791,13 +797,13 @@ async function saveOutputImage(image,name,chooseLocation=true){
   throw error
  }
 }
-function visibleOutputSave(){
+function visibleOutputSave(save=saveOutputImage){
  if(isCreationView()){
   const render=creationViews[canvasView],file=!render.carry&&!render.running&&render.frame&&render.controller.visibleFile()
-  if(file)return choose=>saveOutputImage(file,file.name,choose)
+  if(file)return choose=>save(file,file.name,choose)
   if(render.running)return
   const source=render.carry?.image??render.source
-  if(source)return choose=>saveOutputImage(()=>{
+  if(source)return choose=>save(()=>{
    const canvas=document.createElement('canvas')
    canvas.width=source.naturalWidth;canvas.height=source.naturalHeight
    const context=canvas.getContext('2d')
@@ -808,16 +814,38 @@ function visibleOutputSave(){
  }
  if(!mode&&canvasView==='live'&&reviewFrame?.composite){
   const {composite,recipe}=reviewFrame
-  return choose=>saveOutputImage(()=>({...composite(),recipe}),'patchbrush-inpaint',choose)
+  return choose=>save(()=>({...composite(),recipe}),'patchbrush-inpaint',choose)
  }
  if(canvasView==='output'&&output){
   const image={data:output,w:mode?box.w:s.w,h:mode?box.h:s.h,recipe:mode?undefined:candidate?.recipe}
-  return choose=>saveOutputImage(image,mode?'patchbrush-reference-crop':'patchbrush-inpaint',choose)
+  return choose=>save(image,mode?'patchbrush-reference-crop':'patchbrush-inpaint',choose)
  }
- if(canvasView==='starting'&&startingFrame)return choose=>saveOutputImage(startingFrame,'patchbrush-starting-image',choose)
- if(canPaint()&&s.data)return choose=>saveOutputImage(s,mode?'patchbrush-reference':'patchbrush-target',choose)
+ if(canvasView==='starting'&&startingFrame)return choose=>save(startingFrame,'patchbrush-starting-image',choose)
+ if(canPaint()&&s.data)return choose=>save(s,mode?'patchbrush-reference':'patchbrush-target',choose)
 }
 $('saveCanvas').onclick=()=>visibleOutputSave()?.(true).catch(error=>fileError(error.message))
+const openLogoOverlay=connectLogoOverlay($('logoDialog'),saveOutputImage)
+$('logoOverlay').onclick=()=>{
+ const view=canvasView,render=creationViews[view],target=states[0],base=target.data
+ const frame=render?.frame,carry=render?.carry,source=render?.source
+ const recipe=render&&!carry?render.controller?.visibleRecipe():undefined
+ const apply=mode?null:async image=>{
+  if(canvasView!==view||mode||stroke||drag||$('tabs').querySelector('[data-generating]')||
+     (render?(render.frame!==frame||render.carry!==carry||render.source!==source):target.data!==base))
+   throw Error('The canvas changed. Reopen Overlay logo on the image you want to edit.')
+  if(!render){
+   generation.clearReview()
+   applyResultToTarget({...image,composited:true},'Logo applied')
+   return
+  }
+  const file=await imageFile(image)
+  const workflow=view==='create'?'txt2img':view
+  if(!await openLibraryImage(file,workflow))throw Error('Could not apply the logo to the canvas.')
+  render.archiveText='Logo applied to the canvas.'
+  draw()
+ }
+ visibleOutputSave(image=>openLogoOverlay(image,apply,recipe))?.()
+}
 const outputMenu=$('outputContext')
 function openOutputMenu(event,save,host=document.body){
  host.append(outputMenu)
@@ -1731,11 +1759,12 @@ function getCreation(key='create'){
  const pane=$(tabId+'Pane')
  if(render.controller)return render.controller
  render.controller = connectCreation(pane,{
+  runSelectedHires,
   archive: text=>{render.archiveText=text;if(canvasView===key)draw();if(text)imageLibrary?.refreshOutputs()},
-  start: () => {
+  start: preserveFrame => {
    render.archiveText=''
    markGenerating(tabId,true)
-   render.carry=null;render.frame=null;render.live=null;render.running=true
+   render.carry=null;if(!preserveFrame)render.frame=null;render.live=null;render.running=true
    if(!pane.hidden&&!stroke&&!drag)select(0,key)
   },
   live: frame => {render.live=frame;if(canvasView===key){draw();resizeStage()}},
@@ -1756,16 +1785,16 @@ function getCreation(key='create'){
   base:async ()=> {
    const base=states[0]
    if(!base.data)return
-   return new File([await png(base.data,base.w,base.h)],'inpaint-base.png',{type:'image/png'})
+   return new File([await png(base.data,base.w,base.h,base.recipe)],'inpaint-base.png',{type:'image/png'})
   },
-  sendHires:async (file,settings)=>{
+  sendHires:async (file,settings,recipe)=>{
    const position={...camera}
    const hires=getCreation('hires')
-   if(!await hires.setSource(file))return
+   await hires.prepare()
+   if(!await hires.setSource(file,recipe))return
    Object.assign(targetCameras.hires,position)
    tab('hires')
-   await hires.prepare()
-   for(const name of ['checkpoint','prompt','negative','sampler','scheduler','steps']){
+   for(const name of ['checkpoint','sampler','scheduler','steps']){
     if(hires.accepts(name,settings[name]))hires.set(name,settings[name])
    }
   },
@@ -1773,6 +1802,19 @@ function getCreation(key='create'){
  mountRecipeCopy(pane.querySelector('[data-recipe-copy]'),key==='create'?'txt2img':key,recipeController)
  return render.controller
 }
+let launchingSelectedHires=false
+async function runSelectedHires(){
+ const creation=getCreation()
+ const file=creation.selectedImage()&&creation.visibleFile()
+ if(!file)throw Error('Select a completed Text to image result first.')
+ if(launchingSelectedHires||$('tabs').querySelector('[data-generating]'))throw Error('Wait for the current Forge job or interrupt it first.')
+ launchingSelectedHires=true
+ try{
+  if(!creation.runSingleHires())throw Error(creation.launchStatus()||'Check the Hires Fix settings in Text to image and try again.')
+  return 'Started native Forge Hires Fix for the selected result. Use Interrupt in Text to image to stop it.'
+ }finally{launchingSelectedHires=false}
+}
+$('runSelectedHires').onclick=()=>runSelectedHires().catch(error=>fileError(error.message))
 function visibleImage(){
  if(isCreationView()){
   const render=creationViews[canvasView]
@@ -1796,6 +1838,7 @@ async function navigateWorkflow(id){
  const from=canvasView
  const to=workflowViews[id]
  const picked=visibleImage()
+ const recipe=to==='hires'&&isCreationView()&&!creationViews[from].carry?creationViews[from].controller?.visibleRecipe():undefined
  if(!picked||to===from||(!to&&(id!=='generation'||!isCreationView()))){
   tab(id)
   return
@@ -1822,7 +1865,7 @@ async function navigateWorkflow(id){
    controller.deselect()
   }else{
    await controller.prepare()
-   if(revision!==handoffRevision||!await controller.setSource(file))return
+   if(revision!==handoffRevision||!await controller.setSource(file,recipe))return
   }
   if(revision!==handoffRevision)return
   Object.assign(targetCameras[to],position)
@@ -1832,7 +1875,7 @@ async function navigateWorkflow(id){
 const libraryDialog=$('imageLibraryDialog')
 let imageLibrary
 function getImageLibrary(){
- return imageLibrary??=connectImageLibrary(libraryDialog,{controller:recipeController,open:openLibraryImage,resume:resumeLibraryEdit,activate:mode=>tab(mode==='txt2img'?'creation':mode)})
+ return imageLibrary??=connectImageLibrary(libraryDialog,{controller:recipeController,open:openLibraryImage,activeRecipeWorkflow,resume:resumeLibraryEdit,activate:mode=>tab(mode==='txt2img'?'creation':mode)})
 }
 async function importDroppedTextImage(file){
  const render=creationViews.create
@@ -1903,6 +1946,11 @@ async function resumeLibraryEdit(id,file,current){
  tab('generation',false)
  select(0,'output')
  return true
+}
+function activeRecipeWorkflow(){
+ if(!$('generationPane').hidden)return 'inpaint'
+ const view=Object.entries(workflowViews).find(([tabId])=>!$(tabId+'Pane').hidden)?.[1]
+ return view==='create'?'txt2img':view
 }
 async function openLibraryImage(file,mode){
  if(stroke||drag)return false
@@ -2093,6 +2141,7 @@ function assistantSnapshot(attach, gptImageMode = !$('gptImagesPane').hidden) {
 }
 
 const assistantActions = {
+ 'open-logo-overlay':'logoOverlay',
  'extend-canvas-dialog':'extendCanvas','revert-canvas-extension':'revertCanvas','open-image-library':'libraryButton','open-image-recipe':'imageRecipeButton',target:'target',reference:'ref',mask:'maskView',sketch:'sketchView',starting:'startingView',live:'liveView',output:'outputView',
  generation:'generation','gpt-images':'gptImages',handoff:'chat','text-to-image':'creation','hires-fix':'hires',fit:'fit',actual:'actual','zoom-in':'plus','zoom-out':'minus',
  pan:'hand',paint:'qpaint',erase:'qerase',undo:'qundo',redo:'qredo',fullscreen:'full',
@@ -2119,10 +2168,12 @@ function assistantApply(commands,snapshot) {
      (snapshot.base !== states[0].data || snapshot.reference !== states[1].data || snapshot.candidate !== candidate)) {
   throw Error('An image or candidate changed. Ask GPT for an updated proposal.')
  }
- if (commands.some(command => ['use-created-as-base','export-created','send-to-hires'].includes(command.action) ||
+ if (commands.some(command => ['use-created-as-base','export-created','send-to-hires','run-selected-hires'].includes(command.action) ||
      command.field === 'created-candidate') && snapshot.createdBatch !== getCreation().batch()) {
   throw Error('The generated batch changed. Ask GPT for an updated proposal.')
  }
+ if(commands.some(command=>command.action==='run-selected-hires')&&snapshot.context.textToImage.selected!==getCreation().snapshot().selected)
+  throw Error('The selected Text to image result changed. Ask GPT for an updated proposal.')
  if(commands.some(command=>['export-hires','send-hires-to-inpaint'].includes(command.action)||command.field==='hires-candidate') &&
     snapshot.hiresBatch!==getCreation('hires').batch())throw Error('The Hires Fix batch changed. Ask GPT for an updated proposal.')
  if(commands.some(command=>command.action==='run-hires')&&snapshot.hiresSource!==getCreation('hires').source())
@@ -2272,6 +2323,7 @@ function assistantApply(commands,snapshot) {
   }
  }
  if(launch){
+  if(launch.action==='run-selected-hires')return runSelectedHires()
   const tabs={generate:'generation','create-image':'creation','run-img2img':'img2img','run-hires':'hires'}
   const controller=controllers[launch.action]
   tab(tabs[launch.action],false)

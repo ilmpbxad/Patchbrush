@@ -9,3 +9,5 @@ for(const mode of ['inpaint','txt2img','img2img','extras','sunburst']){
 assert.equal(matchOutputPath('/api/outputs/unknown/'+day+'/'+name),null)
 assert.equal(matchOutputPath('/api/outputs/sunburst/../'+name),null)
 assert.equal(matchOutputPath('/api/outputs/sunburst/'+day+'/private.png'),null)
+assert.deepEqual(matchOutputPath('/api/outputs/upscale-only/12.png'),['upscale-only',null,'12.png'])
+assert.equal(matchOutputPath('/api/outputs/upscale-only/../12.png'),null)

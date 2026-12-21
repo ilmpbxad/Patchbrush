@@ -2,7 +2,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:">
 <title>Patchbrush</title>
 <link rel="stylesheet" href="/editor/editor.css">
-<header><b><i></i>Patchbrush</b><small id=serviceStatus aria-live=polite>● &nbsp; Checking services</small></header>
+<link rel="icon" href="/Patchbrush.ico" type="image/vnd.microsoft.icon">
+<header><b class=brand><img src="/Patchbrush.ico" alt="" width="32" height="32">Patchbrush</b><small id=serviceStatus aria-live=polite>● &nbsp; Checking services</small></header>
 <div id=msg role=alert></div>
 <main id=desk><dialog id=assistantDialog aria-labelledby=assistantTitle></dialog><div id=assistantResize class=resize-handle role=separator tabindex=0 aria-label="Chat height" aria-controls=assistantDialog aria-orientation=horizontal title="Drag to resize chat. Double-click to reset."></div><div id=assistantSideResize class=resize-handle role=separator tabindex=0 aria-label="Chat width" aria-controls=assistantDialog aria-orientation=vertical title="Drag to resize chat width. Double-click to reset."></div><div id=editorCards><article id=workspace><button id=restore hidden>Show canvas tools (T)</button><nav><button id=target>Target</button><button id=ref>Reference</button><div class=canvas-views role=group aria-label="Canvas view"><button id=maskView aria-pressed=true>Mask</button><button id=sketchView aria-pressed=false>Sketch</button><button id=startingView aria-pressed=false hidden>Starting image</button><button id=liveView aria-pressed=false>Live preview</button><button id=outputView aria-pressed=false>Output</button></div><button id=focusMode hidden>Image only (T)</button><button id=full>Canvas full screen (F)</button><button id=shortcutsButton aria-haspopup=dialog>Shortcuts</button><button id=libraryButton aria-haspopup=dialog>Image library</button><button id=imageRecipeButton aria-haspopup=dialog>Image recipe</button><button id=assistantButton aria-controls=assistantDialog aria-expanded=false>GPT chat</button>
 <label class=ui-size>UI size <select id=uiScale><option value=75>75%</option><option value=85>85%</option><option value=100 selected>100%</option><option value=115>115%</option><option value=130>130%</option><option value=150>150%</option></select></label></nav>
@@ -18,6 +19,7 @@
 <button id=qplus class=canvas-icon type=button title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l4 4M6 11h8m-4-4v8m8-4a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg></button>
 <button id=clearCanvas class=canvas-icon type=button title="Clear canvas" aria-label="Clear canvas" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6"/></svg></button>
 <button id=saveCanvas class=canvas-icon type=button title="Save PNG" aria-label="Save PNG" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h13l4 4v14H3V4a1 1 0 0 1 1-1Zm3 0v6h10V3M7 21v-8h10v8M14 5v2"/></svg></button>
+<button id=logoOverlay class=canvas-icon type=button title="Overlay logo" aria-label="Overlay logo" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m14 8 1.5 3 3.5.5-2.5 2.5.5 3.5-3-1.7-3 1.7.5-3.5L9 11.5l3.5-.5Z"/></svg></button>
 <button id=qpaint class=canvas-icon type=button title="Paint" aria-label="Paint"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 14 21 5a2 2 0 0 0-3-3l-8 9m0 0 3 3m-3-3c-3-1-5 1-5 4 0 2-1 3-2 4 4 1 9 0 10-5"/></svg></button>
 <button id=qerase class=canvas-icon type=button title="Erase" aria-label="Erase"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20 3 15a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H8Zm-2-11 10 8m-3 3h8"/></svg></button>
 <button id=qundo title="Undo stroke">↶</button>
@@ -31,11 +33,12 @@
 </div><div id=quickText>Brush width &nbsp;<output id=qdiam></output></div>
 <input id=qsize aria-label="Brush width" type=range min=1 max=500></div></div><button type=button id=empty></button><input id=canvasImageFile type=file accept="image/png,image/jpeg,image/webp" hidden><div id=emptyView class=empty-view hidden></div><div id=dropHint hidden></div><div id=dropError role=alert hidden></div><canvas id=view hidden></canvas><div id=ring hidden></div>
 <div id=previewNav role=group aria-label="Candidate navigation" hidden>
- <button id=previewPrev type=button aria-label="Previous candidate" aria-keyshortcuts="ArrowLeft" title="Previous candidate (←)">&#8249;</button>
- <button id=previewNext type=button aria-label="Next candidate" aria-keyshortcuts="ArrowRight" title="Next candidate (→)">&#8250;</button>
+ <button id=previewPrev type=button aria-label="Previous candidate" aria-keyshortcuts="ArrowLeft" title="Previous candidate (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7-6 5 6 5"/></svg></button>
+ <output id=previewPosition aria-label="Batch position"></output>
+ <button id=previewNext type=button aria-label="Next candidate" aria-keyshortcuts="ArrowRight" title="Next candidate (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 6 5-6 5"/></svg></button>
 </div></div>
 <div id=canvasResize class=resize-handle role=separator tabindex=0 aria-label="Canvas height" aria-controls=stage aria-orientation=horizontal title="Drag to resize canvas height. Double-click to fill the window."></div>
-<div class=zoom><button id=minus aria-label="Zoom out">−</button><small id=percent></small><button id=plus aria-label="Zoom in">+</button><button id=fit>Fit</button><button id=actual>100%</button><button id=hand>Pan</button></div><div id=creationActions class=zoom role=group aria-label="Selected image actions" hidden><small id=archiveStatus role=status></small></div><footer id=hint></footer></article>
+<div class=zoom><button id=minus aria-label="Zoom out">−</button><small id=percent></small><button id=plus aria-label="Zoom in">+</button><button id=fit>Fit</button><button id=actual>100%</button><button id=hand>Pan</button></div><div id=creationActions class=zoom role=group aria-label="Selected image actions" hidden><button id=runSelectedHires type=button title="Run Forge’s native second pass on the selected result using Text to image Hires Fix settings" hidden>Run Hires fix</button><small id=archiveStatus role=status></small></div><footer id=hint></footer></article>
 <div id=sidebarResize class=resize-handle role=separator tabindex=0 aria-label="Sidebar width" aria-controls=sidebar aria-orientation=vertical title="Drag to resize the canvas and sidebar"></div>
 <aside id=sidebar><div id=tabs class=row><button id=creation>Text to image</button><button id=generation class=active>Inpaint</button><button id=img2img>Image to image</button><button id=hires>Extras</button><button id=gptImages>GPT images</button><button id=chat>Handoff</button><button id=appSettings>Settings</button></div><div id=sectionActions class=row role=group aria-label="Control sections" hidden><button id=collapseSections type=button>Collapse all</button><button id=expandSections type=button>Expand all</button></div>
 <div id=gptImageActions class="workflow-primary gpt-image-actions" hidden><button id=sunburstRun type=submit form=sunburstForm disabled>Generate image (paid)</button><small id=sunburstStatus role=status></small></div>
@@ -137,6 +140,20 @@
  <header><h2 id=outputInspectorTitle>Inspect generated image</h2><form method=dialog><button>Close</button></form></header>
  <div class=zoom><button id=inspectMinus type=button aria-label="Zoom out">−</button><output id=inspectPercent></output><button id=inspectPlus type=button aria-label="Zoom in">+</button><button id=inspectFit type=button>Fit</button><button id=inspectActual type=button>100%</button><button id=inspectSave type=button>Save PNG</button></div>
  <div id=inspectStage tabindex=0 aria-label="Generated image. Scroll to zoom and drag to pan."><img id=inspectImage alt="Generated image at full resolution" draggable=false></div>
+</dialog>
+<dialog id=logoDialog aria-labelledby=logoTitle>
+ <header><h2 id=logoTitle>Overlay logo</h2><form method=dialog><button>Close</button></form></header>
+ <div class=workflow-tools>
+  <button id=chooseLogo type=button>Choose logo PNG</button><input id=logoFile type=file accept="image/png" hidden>
+  <button id=applyLogo type=button disabled>Apply to canvas</button><button id=saveLogo type=button disabled>Save PNG as…</button><small id=logoStatus role=status></small>
+ </div>
+ <div class=logo-fields>
+  <label>Width (% of image)<input id=logoWidth type=number min=1 max=100 step=0.1 value=20></label>
+  <label>X (px)<input id=logoX type=number step=1 value=0></label>
+  <label>Y (px)<input id=logoY type=number step=1 value=0></label>
+  <label>Opacity <output id=logoOpacityValue>100%</output><input id=logoOpacity type=range min=0 max=100 value=100></label>
+ </div>
+ <canvas id=logoPreview aria-label="Logo preview. Drag the logo to position it."></canvas>
 </dialog>
 <div id=outputContext hidden><button id=contextSave type=button>Save image as PNG…</button></div>
 <dialog id=imageLibraryDialog aria-labelledby=image-library-title></dialog>

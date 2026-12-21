@@ -1,11 +1,13 @@
 import { starterPrompts, workflowSettings } from './settings.js'
 import { creationFields, hiresOverrideFields, img2imgFields, extrasFields } from './commands.js'
 import { requestForge, sortChoices, completedSamples, decodeSample, reportedSeed, sliderField } from './forge-client.js'
+import { pngRecipe, parseImageRecipe } from './image-recipe.js'
 
-import { extrasDimensions, fitHiresDimensions, hiresDimensions, standaloneLatentUpscaler } from './hires.js'
+import { extrasDimensions, fitHiresDimensions, hiresDimensions, standaloneLatentUpscaler, parseHiresModules } from './hires.js'
 const maxPixels = 2_097_152
+const sourceRecipeFields={prompt:'positive prompt',negative:'negative prompt',seed:'seed'}
 const presets = {checkpoint:'',sampler:'Euler a',scheduler:'automatic',width:'832',height:'1216',steps:'30',cfg:'5',distilledCfg:'3',seed:'-1',count:'1',batchSize:'1',hiresEnabled:'off',hiresUpscaler:'',hiresScale:'1.75',hiresWidth:'0',hiresHeight:'0',hiresSteps:'0',hiresDenoise:'0.35',hiresCfg:'4',hiresDistilledCfg:'3',denoise:'0.35',resizeMode:'0',extrasOperation:'refine',extrasCrop:'on',extrasSecond:'None',extrasMix:'0'}
-const sliderNames = ['width','height','steps','cfg','distilledCfg','count','batchSize','hiresScale','hiresSteps','hiresDenoise','hiresCfg','hiresDistilledCfg']
+const sliderNames = ['width','height','steps','cfg','distilledCfg','count','batchSize','hiresScale','hiresWidth','hiresHeight','hiresSteps','hiresDenoise','hiresCfg','hiresDistilledCfg']
 export function connectCreation(panel,editor,mode='create') {
  const standalone=mode==='hires', editing=mode==='img2img', imageBased=standalone||editing
  const fields=editing?img2imgFields:standalone?[...creationFields.filter(name=>!hiresOverrideFields.includes(name)),...extrasFields]:creationFields
@@ -18,11 +20,12 @@ export function connectCreation(panel,editor,mode='create') {
  <form class="generation-form">
   <div class="generation-actions">
    <div class="workflow-primary"><div class="workflow-run-buttons"><button type="submit" data-generate disabled>Generate</button><button type="button" data-stop disabled>Interrupt</button></div><small data-connection role="status">Forge not checked</small><button type="button" data-reconnect>Reconnect</button></div>
+   ${imageBased?'':'<div class="workflow-tools"><button type="button" data-run-selected-hires aria-describedby="selected-hires-help" disabled>Run Hires fix on selected image</button><small id="selected-hires-help" data-selected-hires-help>Generate and select a Text to image result first.</small></div>'}
    <div class="workflow-tools" role="group" aria-label="Saved defaults"><button type="button" data-load-personal>Load Patchbrush defaults</button><button type="button" data-save-personal>Save current as defaults</button><button type="button" data-defaults disabled>Load Forge defaults</button></div>
    <small data-settings-status role="status"></small>
    ${imageBased?`<div class="workflow-tools" role="group" aria-label="Source image"><button type="button" data-load-source>Open source image</button><button type="button" data-use-source title="Load the original target image from Inpaint as this workflow’s source">Use target image</button><small data-source-name>No source image</small></div>
    <input type="file" data-source accept="image/png,image/jpeg,image/webp" hidden>`:''}
-   ${standalone?`<div class="workflow-tools" data-extras-batch hidden><button type="button" data-load-batch>Open image batch</button><button type="button" data-load-folder>Open folder</button></div>
+   ${standalone?`<small data-source-recipe role="status" hidden></small><div class="workflow-tools" data-extras-batch hidden><button type="button" data-load-batch>Open image batch</button><button type="button" data-load-folder>Open folder</button></div>
     <input type="file" data-batch-input accept="image/png,image/jpeg,image/webp" multiple hidden>
     <input type="file" data-folder-input webkitdirectory multiple hidden>`:''}
    <small data-blocker role="status" hidden></small>
@@ -31,10 +34,11 @@ export function connectCreation(panel,editor,mode='create') {
   </div>
   <div class="generation-options" tabindex="0" role="region" aria-label="${title} settings">
    <div class="section-toolbar" data-section-toolbar></div>
-   ${standalone?'<label>Operation <select name="extrasOperation"><option value="refine">Hires fix (upscale and refine)</option><option value="upscale">Upscale only</option></select></label>':''}
+   ${standalone?'<label>Operation <select name="extrasOperation" aria-describedby="extras-operation-note"><option value="refine">Upscale and refine (image to image)</option><option value="upscale">Upscale only</option></select></label><small id="extras-operation-note" data-extras-operation-note></small>':''}
    <div data-recipe-copy data-refine-options></div>
    <div class="generation-preview" data-review hidden>
     <label><span data-count></span><select data-picker></select></label>
+    <details open data-batch-summary hidden><summary>Batch grid</summary><div class="batch-grid" data-batch-grid role="group" aria-label="Batch candidates"></div></details>
     <small data-warnings></small>
    </div>
    <details class="settings-group" open data-refine-options><summary>Checkpoint and prompts</summary><fieldset>
@@ -59,12 +63,19 @@ export function connectCreation(panel,editor,mode='create') {
     <small data-total></small>
    </fieldset></details>
    <details class="settings-group" open ${editing?'hidden':''}><summary>${standalone?'Upscale':'Hires fix'}</summary><fieldset>
-    <label ${standalone?'hidden':''}>Second pass <select name="hiresEnabled"><option value="off">Off</option><option value="on">On</option></select></label>
-    <div data-hires-settings>
+    <label ${standalone?'hidden':''}>Run automatically with Generate <select name="hiresEnabled"><option value="off">Off</option><option value="on">On</option></select></label>
+    ${imageBased?'':'<small>These settings also apply when you run Hires fix on a selected image.</small>'}
+    <div data-hires-settings class="hires-settings">
+     <div class="hires-field-row">
      <label>Upscaler <select name="hiresUpscaler"></select></label>
+     ${imageBased?'':slider('hiresSteps','Hires steps (0 uses first pass)',0,150)}
+     ${imageBased?'':slider('hiresDenoise','Denoising strength',0,1,.01,'any')}
+     </div>
+     <div class="hires-field-row">
      ${slider('hiresScale','Upscale by',1,standalone?8:4,.05,'any')}
-     <label>Target width (0 uses scale) <input name="hiresWidth" type="number" min="0" max="4096" step="8" required></label>
-     <label>Target height (0 uses scale) <input name="hiresHeight" type="number" min="0" max="4096" step="8" required></label>
+     ${slider('hiresWidth','Resize width to',0,4096,8)}
+     ${slider('hiresHeight','Resize height to',0,4096,8)}
+     </div>
      <button type="button" data-swap-hires>Swap target width and height</button>
      ${standalone?`<div data-pixel-extras hidden>
       <label>Crop to target size <select name="extrasCrop"><option value="on">Yes</option><option value="off">No</option></select></label>
@@ -72,18 +83,22 @@ export function connectCreation(panel,editor,mode='create') {
       ${slider('extrasMix','Secondary upscaler visibility',0,1,.05,'any')}
      </div>`:''}
      <div data-refine-options>
-     ${slider('hiresSteps',standalone?'Refinement steps (0 uses Sampling steps)':'Second-pass steps (0 uses first pass)',0,150)}
-     ${slider('hiresDenoise','Denoising strength',0,1,.01,'any')}
-     ${slider('hiresDistilledCfg','Hires distilled CFG',0,30,.1,'any')}
+     ${imageBased?slider('hiresSteps','Refinement steps (0 uses Sampling steps)',0,150):''}
+     ${imageBased?slider('hiresDenoise','Denoising strength',0,1,.01,'any'):''}
      ${slider('hiresCfg','Hires CFG scale',0,30,.1,'any')}
-     ${imageBased?'':`<details>
-      <summary>Second-pass overrides</summary>
+     ${slider('hiresDistilledCfg','Hires distilled CFG',0,30,.1,'any')}
+     ${imageBased?'':`<div class="hires-overrides">
       <label>Hires checkpoint <select name="hiresCheckpoint"></select></label>
+      <div>
+       <label>Hires VAE / Text Encoder <select data-hires-module-mode><option value="inherit">Use same choices</option><option value="builtin">Built-in</option><option value="custom">Choose installed modules</option></select></label>
+       <select data-hires-module-list aria-label="Installed Hires VAE and text encoder modules" multiple size="4" hidden></select>
+       <input name="hiresModules" type="hidden" value="">
+      </div>
       <label>Hires sampling method <select name="hiresSampler"></select></label>
       <label>Hires schedule type <select name="hiresScheduler"></select></label>
       <label>Hires positive prompt <textarea name="hiresPrompt" rows="3" maxlength="20000" placeholder="Use first-pass prompt"></textarea></label>
       <label>Hires negative prompt <textarea name="hiresNegative" rows="3" maxlength="20000" placeholder="Use first-pass negative prompt"></textarea></label>
-     </details>`}
+     </div>`}
      </div>
      <small data-hires-size role="status"></small>
      ${standalone?'<button type="button" data-fit-hires hidden>Fit output to size limit</button>':''}
@@ -125,6 +140,10 @@ export function connectCreation(panel,editor,mode='create') {
  function accepts(name,value) {
   const input = field(name)
   if (!input) return false
+  if(name==='hiresModules'){
+   const modules=parseHiresModules(value)
+   return Boolean(modules && (value==='' || (Array.isArray(capabilities?.hiresModules)&&modules.every(module=>capabilities.hiresModules.includes(module)))))
+  }
   if (input.tagName === 'SELECT') return Array.from(input.options).some(option=>!option.disabled&&option.value===value)
   const copy = input.cloneNode()
   copy.disabled = false
@@ -143,7 +162,9 @@ export function connectCreation(panel,editor,mode='create') {
   for(const name of fields){
    const input = field(name)
    const saved = preferences[name]
-   if(name==='hiresUpscaler'){
+   if(name==='hiresModules'){
+    input.value=saved??defaults[name]??''
+   }else if(name==='hiresUpscaler'){
     const upscalers=capabilities?.upscalers
     const names=standalone?[...(upscalers?.pixel??[]),...(upscalers?.standaloneLatent??[])]:upscalers?.native??[]
     const list=sortChoices(names.map(value=>({value,label:value})))
@@ -179,6 +200,33 @@ export function connectCreation(panel,editor,mode='create') {
   if(standalone)field('hiresEnabled').value='on'
   syncSliders()
  }
+ function showHiresModules(){
+  const value=field('hiresModules').value
+  const modules=parseHiresModules(value)??[]
+  const mode=value===''?'inherit':value==='[]'?'builtin':'custom'
+  const list=control('hires-module-list')
+  control('hires-module-mode').value=mode
+  list.hidden=mode!=='custom'
+  const installed=capabilities?.hiresModules??[]
+  const choices=sortChoices(installed.map(value=>({value,label:value})))
+  for(const name of modules.filter(name=>name!=='Use same choices'&&!installed.includes(name)))choices.push({value:name,label:'Unavailable: '+name})
+  if(list.options.length!==choices.length||choices.some(({value,label},index)=>list.options[index].value!==value||list.options[index].text!==label)){
+   list.replaceChildren(...choices.map(({value,label})=>new Option(label,value)))
+  }
+  for(const option of list.options){
+   option.disabled=!installed.includes(option.value)
+   option.selected=modules.includes(option.value)
+  }
+ }
+ if(!imageBased){
+  control('hires-module-mode').onchange=event=>{
+   field('hiresModules').value={inherit:'',builtin:'[]',custom:'null'}[event.target.value]
+  }
+  control('hires-module-list').onchange=event=>{
+   const names=Array.from(event.target.selectedOptions,option=>option.value).filter(name=>capabilities?.hiresModules?.includes(name))
+   field('hiresModules').value=names.length?JSON.stringify(names):'null'
+  }
+ }
  function syncSliders(){
   for(const name of sliders)if(field(name).validity.valid)range(name).value=field(name).value
   const count=field('count'),size=field('batchSize')
@@ -203,9 +251,24 @@ export function connectCreation(panel,editor,mode='create') {
   try {localStorage.setItem(storageKey,JSON.stringify(preferences))} catch { /* Storage is optional. */ }
  }
  const upscaleOnly=()=>standalone&&field('extrasOperation').value==='upscale'
+ function applySourceRecipe(){
+  if(!standalone||upscaleOnly()||!source||source.recipeApplied)return
+  source.recipeApplied=true
+  for(const name of Object.keys(sourceRecipeFields))field(name).value=source.recipeSettings[name]??(name==='seed'?'-1':'')
+ }
  function update() {
   const pixelsOnly=upscaleOnly()
   for(const section of panel.querySelectorAll('[data-refine-options]'))section.hidden=pixelsOnly
+  if(standalone)control('extras-operation-note').textContent=pixelsOnly
+   ?'Upscales the source without a diffusion pass.'
+   :'Loads the source image’s prompts and seed when available. You can edit them before refining. Higher denoising can redraw the image.'
+  if(standalone){
+   const note=control('source-recipe')
+   note.hidden=pixelsOnly||!source
+   const missing=source?Object.entries(sourceRecipeFields).filter(([name])=>!Object.hasOwn(source.recipeSettings,name)).map(([,label])=>label):[]
+   note.textContent=missing.length?`Source recipe missing: ${missing.join(', ')}. Set the missing fields before refining, or leave prompts blank and use seed −1 for random.`:
+    'Loaded positive prompt, negative prompt, and seed from the source image.'
+  }
   if(standalone){
    control('pixel-extras').hidden=!pixelsOnly
    control('extras-batch').hidden=!pixelsOnly
@@ -218,15 +281,17 @@ export function connectCreation(panel,editor,mode='create') {
   }
   if(editing)control('source-size').disabled=!source||Boolean(active)
  const hiresOn=standalone||!editing&&field('hiresEnabled').value==='on'
-  const size=(pixelsOnly?extrasDimensions:hiresDimensions)(standalone?source?.width:Number(field('width').value),standalone?source?.height:Number(field('height').value),readSettings())
-  control('hires-settings').hidden=!hiresOn
-  for(const input of control('hires-settings').querySelectorAll('input,select,textarea'))input.disabled=!hiresOn
+  const size=(pixelsOnly?extrasDimensions:hiresDimensions)(standalone?source?.width:Number(field('width').value),standalone?source?.height:Number(field('height').value),readSettings(),!imageBased)
+  control('hires-settings').hidden=editing
+  for(const input of control('hires-settings').querySelectorAll('input,select,textarea'))input.disabled=editing
+  if(!imageBased)showHiresModules()
   const batch=pixelsOnly&&batchFiles.length>0
   if(imageBased)control('source-name').textContent=batch?batchFiles.length+' source images':source?source.name+' · '+source.width+' × '+source.height+' px':'No source image'
-  control('hires-size').textContent=batch?'Output dimensions are checked separately for each image.':size?size.width+' × '+size.height+' px':standalone&&!source?'Open a source image to calculate dimensions.':'Set both target dimensions or set both to 0. Keep the output within 8 MP.'
+  const firstPassSize=imageBased?'':field('width').value+' × '+field('height').value+' → '
+  control('hires-size').textContent=batch?'Output dimensions are checked separately for each image.':size?firstPassSize+size.width+' × '+size.height+' px':standalone&&!source?'Open a source image to calculate dimensions.':standalone?'Set both target dimensions or set both to 0. Keep the output within 8 MP.':'Keep the Hires Fix output within 8 MP.'
   control('hires-aspect').textContent=standalone&&field('hiresUpscaler').value===standaloneLatentUpscaler
    ? 'Latent resize stretches the source if you change its aspect ratio.'
-   : 'Explicit dimensions can crop the image to the target aspect ratio.'
+   : standalone?'Explicit dimensions can crop the image to the target aspect ratio.':'Set both dimensions to 0 to use Upscale by. Set one dimension to preserve the aspect ratio, or both to set the output size.'
   const available=pixelsOnly?capabilities?.extras:editing?capabilities?.img2img:standalone||hiresOn?capabilities?.hiresFix:capabilities?.textToImage
   if(!imageBased)field('hiresNegative').readOnly=Number(field('hiresCfg').value)<=1
   const choices=hiresOn?[...Object.keys(selections),...Object.keys(overrideChoices)]:Object.keys(selections)
@@ -237,6 +302,7 @@ export function connectCreation(panel,editor,mode='create') {
    imageBased&&!source&&!batch?'Open a source image, use the Inpaint base, or send a Text to Image result.':
    unavailable&&!pixelsOnly?'Choose an available '+(({checkpoint:'checkpoint',sampler:'sampler',scheduler:'scheduler',hiresCheckpoint:'Hires checkpoint',hiresSampler:'Hires sampler',hiresScheduler:'Hires scheduler'})[unavailable])+'.':
    needsRestart?'Restart Patchbrush to use second-pass overrides.':
+   hiresOn&&!imageBased&&!accepts('hiresModules',field('hiresModules').value)?'Choose available Hires VAE / Text Encoder modules, Built-in, or Use same choices.':
    hiresOn&&!field('hiresUpscaler').value?'Select a Forge upscaler.':
    hiresOn&&!size&&!batch?'Set a smaller scale or valid target dimensions. Output limits are 4,096 px per side and 8,388,608 total pixels.':''
   control('blocker').textContent=reason
@@ -246,6 +312,13 @@ export function connectCreation(panel,editor,mode='create') {
    control('fit-hires').disabled=!source||Boolean(size)||Boolean(active)
   }
   control('generate').disabled=Boolean(active||reason)
+  if(!imageBased){
+   const help=active?'Wait for the current job to finish.':!selected?'Generate and select a Text to image result first.':
+    reportedSeed(selected.entry)==='Unknown'?'Forge must report a seed for the selected result.':
+    !capabilities?.hiresFix?'Connect to Forge to run Hires fix.':''
+   control('run-selected-hires').disabled=Boolean(help)
+   control('selected-hires-help').textContent=help||'Uses the Hires fix settings below.'
+  }
   control('stop').disabled = !active||active.stopping
   control('defaults').disabled = Boolean(active||checking||!capabilities?.textToImage)
   control('reconnect').disabled = Boolean(active||checking)
@@ -262,16 +335,22 @@ export function connectCreation(panel,editor,mode='create') {
      else store.remember(preferences)
     }
     capabilities=await requestForge('capabilities')
-    populate()
+    refreshForgeFields()
     control('connection').textContent=(editing?capabilities.img2img:standalone?capabilities.hiresFix:capabilities.textToImage)?'Forge connected':'Restart the Patchbrush launcher to enable '+title+'.'
    }catch(error){
     capabilities=null
-    populate()
+    refreshForgeFields()
     control('connection').textContent=error.message
    }
   })().finally(()=>{checking=null;update()})
   update()
   return checking
+ }
+ function refreshForgeFields(){
+  const names=Object.keys(sourceRecipeFields)
+  const values=standalone&&source?.recipeApplied?names.map(name=>field(name).value):null
+  populate()
+  if(values)names.forEach((name,index)=>field(name).value=values[index])
  }
  function choose(index) {
   if(!results||index<0||index>=results.samples.length)return
@@ -279,7 +358,30 @@ export function connectCreation(panel,editor,mode='create') {
   const sample = results.samples[index]
   selected = {...sample,...decodeSample(sample.raw,sample.w??results.w,sample.h??results.h)}
   control('seed').disabled = typeof reportedSeed(sample.entry)!=='number'
-  editor.preview(selected.image,title+' · Candidate '+sample.number+(sample.name?' · '+sample.name:' · Seed '+reportedSeed(sample.entry)),index,results.samples.length)
+  for(const [position,tile] of Array.from(control('batch-grid').children).entries())tile.setAttribute('aria-pressed',String(position===index))
+  editor.preview(selected.image,title+' · '+sampleLabel(sample),index,results.samples.length)
+  update()
+ }
+ function sampleLabel(sample){
+  return 'Candidate '+sample.number+(sample.upscaled?' · Upscaled':'')+(sample.name?' · '+sample.name:' · Seed '+reportedSeed(sample.entry))
+ }
+ function updateBatchGrid(){
+  const {samples}=results
+  picker.replaceChildren(...samples.map(sample=>new Option(sampleLabel(sample),sample.number)))
+  const grid=control('batch-grid')
+  control('batch-summary').hidden=samples.length<2
+  grid.replaceChildren(...(samples.length<2?[]:samples.map((sample,index)=>{
+   const button=document.createElement('button'),image=document.createElement('img'),label=document.createElement('span')
+   button.type='button';button.title=sampleLabel(sample);button.onclick=()=>choose(index)
+   image.alt='';image.loading='lazy';image.decoding='async'
+   image.src=sample.raw.startsWith('data:')?sample.raw:'data:image/png;base64,'+sample.raw
+   label.textContent='#'+sample.number+(sample.upscaled?' · Upscaled':'')
+   button.append(image,label)
+   return button
+  })))
+ }
+ if(!imageBased)control('run-selected-hires').onclick=async()=>{
+  try{await editor.runSelectedHires()}catch(error){status.textContent=error.message}
  }
  async function poll(job) {
   if(active!==job||job.stopping)return
@@ -297,7 +399,11 @@ export function connectCreation(panel,editor,mode='create') {
   } catch { /* A preview failure does not invalidate the job. */ }
   if(active===job&&!job.stopping)job.timer=setTimeout(()=>poll(job),650)
  }
- form.oninput = form.onchange = () => { syncSliders();if(!checking) persist();update() }
+ form.oninput = form.onchange = event => {
+  if(event?.type==='input'&&!imageBased&&event.target.matches('[data-hires-module-mode],[data-hires-module-list]'))return
+  if(event?.target===field('extrasOperation'))applySourceRecipe()
+  syncSliders();if(!checking) persist();update()
+ }
  form.addEventListener('invalid',event=>{
   for(let group=event.target.closest('details');group;group=group.parentElement?.closest('details'))group.open=true
   status.textContent=event.target.validationMessage
@@ -327,27 +433,33 @@ export function connectCreation(panel,editor,mode='create') {
   }
   return {samples,warnings,saved}
  }
- form.onsubmit = async event => {
+ form.noValidate=!imageBased
+ form.onsubmit = event => submit(event)
+ async function submit(event, firstPass=null) {
   event.preventDefault()
-  if(control('generate').disabled)return
+  if(!firstPass&&control('generate').disabled)return
   const settings=readSettings()
+  if(firstPass)Object.assign(settings,{count:'1',batchSize:'1',hiresEnabled:'on',seed:String(firstPass.seed),variationSeed:firstPass.variationSeed})
+  if(!imageBased){
+   const invalid=Array.from(form.elements).find(input=>input.willValidate&&!input.validity.valid&&
+    (settings.hiresEnabled==='on'||!input.closest('[data-hires-settings]')))
+   if(invalid){invalid.reportValidity();status.textContent='Check the highlighted generation setting.';return}
+  }
   const pixelsOnly=upscaleOnly()
   const files=pixelsOnly?batchFiles.slice():[]
   const batch=files.length>0
-  const width=standalone?source?.width:Number(settings.width),height=standalone?source?.height:Number(settings.height)
-  const output=pixelsOnly?extrasDimensions(width,height,settings):standalone||settings.hiresEnabled==='on'?hiresDimensions(width,height,settings):{width,height}
+  const width=firstPass?.width??(standalone?source?.width:Number(settings.width)),height=firstPass?.height??(standalone?source?.height:Number(settings.height))
+  const output=pixelsOnly?extrasDimensions(width,height,settings):standalone||settings.hiresEnabled==='on'?hiresDimensions(width,height,settings,!imageBased):{width,height}
   if(!output&&!batch)return
-  const image=imageBased?source?.image:undefined
+  const image=firstPass?.raw??(imageBased?source?.image:undefined)
   const total=pixelsOnly?files.length||1:Number(settings.count)*Number(settings.batchSize)
   if(!imageBased&&!settings.prompt.trim())return status.textContent='Enter a positive prompt.'
   if(!standalone&&width*height>maxPixels)return status.textContent='Choose dimensions at or below 2 megapixels.'
   if(!Number.isSafeInteger(total))return status.textContent='Reduce the batch count or size.'
   persist()
   const job=active={id:crypto.randomUUID(),batch}
-  results=selected=null
-  control('review').hidden=true
-  control('seed').disabled=true
-  editor.start()
+  if(!firstPass){results=selected=null;control('review').hidden=true;control('seed').disabled=true}
+  editor.start(Boolean(firstPass))
   status.textContent=batch?'Preparing '+total+' images…':'Generating '+total+' at '+output.width+' × '+output.height+'…'
   progress.hidden=false
   progress.removeAttribute('value')
@@ -357,9 +469,9 @@ export function connectCreation(panel,editor,mode='create') {
    let finished
    if(batch)finished=await runUpscaleBatch(job,settings,files)
    else{
-    const result=await requestForge(editing?'img2img':standalone?'hires':'txt2img',{id:job.id,width,height,settings,image})
+    const result=await requestForge(editing?'img2img':standalone?'hires':'txt2img',{id:job.id,width,height,settings,image,selectedHires:firstPass?true:undefined})
     if(result.cancelled){status.textContent='Generation interrupted.';return}
-    if(pixelsOnly&&(!Number(settings.hiresWidth)||settings.extrasCrop==='off')){
+    if(firstPass||pixelsOnly&&(!Number(settings.hiresWidth)||settings.extrasCrop==='off')){
      const actual=decodeSample(result.image).image
      output.width=actual.w;output.height=actual.h
     }
@@ -371,14 +483,22 @@ export function connectCreation(panel,editor,mode='create') {
    if(job.stopping&&!samples.length){status.textContent='Batch interrupted.';return}
    const summary=samples.length+' of '+total+' usable'
    if(!samples.length)throw Error([summary,...warnings].join('. '))
-   results={samples,w:output?.width,h:output?.height}
-   picker.replaceChildren(...samples.map(sample=>new Option('Candidate '+sample.number+(sample.name?' · '+sample.name:' · Seed '+reportedSeed(sample.entry)),sample.number)))
-   control('count').textContent='Completed samples · '+summary
-   control('warnings').textContent=[samples.length<total?'Forge returned fewer usable samples than requested.':'',...warnings].filter(Boolean).join(' ')
+   if(firstPass){
+    const sample=samples[0]
+    results.samples[firstPass.index]={...sample,number:firstPass.number,upscaled:true,w:output.width,h:output.height}
+   }else{
+    results={samples,w:output?.width,h:output?.height}
+    control('count').textContent='Completed samples · '+summary
+   }
+   updateBatchGrid()
+   const warning=[samples.length<total?'Forge returned fewer usable samples than requested.':'',...warnings].filter(Boolean).join(' ')
+   if(firstPass&&warning)control('warnings').textContent=[control('warnings').textContent,warning].filter(Boolean).join(' ')
+   if(!firstPass)control('warnings').textContent=warning
    control('review').hidden=false
    control('review').parentElement.scrollTop=0
-   choose(0)
-   editor.archive(saved?'Saved '+saved+' '+(saved===1?'image':'images')+' to outputs.':'')
+   choose(firstPass?.index??0)
+   editor.archive(saved?(pixelsOnly?'Saved '+saved+' PNG/JPG '+(saved===1?'pair':'pairs')+' to outputs/upscale-only.':
+    'Saved '+saved+' '+(saved===1?'image':'images')+' to outputs.'):'')
    status.textContent=job.stopping?'Batch interrupted. Finished outputs are saved.':saved?'Open the Image library to find the saved results.':'Select an image to inspect.'
   }catch(error){
    status.textContent=error.message
@@ -472,16 +592,22 @@ export function connectCreation(panel,editor,mode='create') {
    return {width,height,image:data,name:file.name,file,preview:image}
   }finally{URL.revokeObjectURL(url)}
  }
- async function setSource(file){
+ async function setSource(file,knownRecipe){
   if(!file||!imageBased)return false
   if(active){status.textContent='Wait for the current job before loading another source.';return false}
   if(source?.file===file&&!selected&&!batchFiles.length)return true
   const revision=++sourceLoad
   try{
    const next=await readSource(file)
+   if(standalone){
+    const metadata=await pngRecipe(file).catch(()=>'')
+    const recorded={...parseImageRecipe(knownRecipe??'')?.settings,...parseImageRecipe(metadata)?.settings}
+    next.recipeSettings=Object.fromEntries(Object.keys(sourceRecipeFields).filter(name=>typeof recorded[name]==='string'&&accepts(name,recorded[name])).map(name=>[name,recorded[name]]))
+   }
    if(revision!==sourceLoad||active)return false
    const {preview,...input}=next
    source=input
+   applySourceRecipe()
    batchFiles=[]
    selected=null
    if(results)picker.selectedIndex=-1
@@ -545,12 +671,25 @@ export function connectCreation(panel,editor,mode='create') {
    return true
   },
   launchStatus:()=>status.textContent,
+  runSingleHires(){
+   if(imageBased||active||!selected||!capabilities?.hiresFix)return false
+   const sample=results.samples.find(item=>item.number===selected.number)
+   const seed=reportedSeed(sample?.entry)
+   if(seed==='Unknown')throw Error('Forge did not report a seed for this result. Generate a new Text to image candidate first.')
+   const settings=readSettings()
+   const {w:width,h:height}=selected.image
+   if(!settings.hiresUpscaler||!accepts('hiresModules',settings.hiresModules)||!hiresDimensions(width,height,settings,true))
+    throw Error('Check the upscaler, dimensions, and module choices under Text to image → Hires fix.')
+   const variationSeed=sample.entry.infotext?.match(/(?:^|, )Variation seed: (\d+)(?:,|$)/m)?.[1]
+   submit({preventDefault(){}},{width,height,seed,variationSeed,index:picker.selectedIndex,number:sample.number,raw:sample.raw.replace(/^data:image\/png;base64,/,'')})
+   return Boolean(active)
+  },
   async prepare(){if(!capabilities)await check()},
   set(name,value){const input=field(name);input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}))},
   snapshot(){
    return {settings:Object.fromEntries(fields.map(name=>[name,field(name).value])),
-    choices:Object.fromEntries([...Object.keys(selections),...Object.keys(overrideChoices),'hiresUpscaler',...(standalone?['extrasSecond','extrasOperation','extrasCrop']:[])].map(name=>
-     [name,Array.from(field(name).options).filter(option=>!option.disabled).map(option=>option.value)])),
+    choices:{...Object.fromEntries([...Object.keys(selections),...Object.keys(overrideChoices),'hiresUpscaler',...(standalone?['extrasSecond','extrasOperation','extrasCrop']:[])].map(name=>
+     [name,Array.from(field(name).options).filter(option=>!option.disabled).map(option=>option.value)])),hiresModules:capabilities?.hiresModules??[]},
     batchLimits:{count:Number(field('count').max),batchSize:Number(field('batchSize').max)},
     connected:Boolean(capabilities?.textToImage),generating:Boolean(active),
     candidates:results?.samples.map(sample=>({number:sample.number,seed:reportedSeed(sample.entry)}))??[],
@@ -559,11 +698,14 @@ export function connectCreation(panel,editor,mode='create') {
    }
   },
   visibleFile:()=>selected?file():source?.file,
-  deselect(){selected=null;picker.selectedIndex=-1;control('seed').disabled=true},
+  deselect(){selected=null;picker.selectedIndex=-1;control('seed').disabled=true;update()},
   visibleRecipe:()=>selected?.entry?.infotext,
   selectedImage:()=>selected?.image,
   batch:()=>results,
-  stepPreview:direction=>choose(picker.selectedIndex+direction),
+  stepPreview(direction){
+   const count=results?.samples.length??0
+   if(count>1&&picker.selectedIndex>=0)choose((picker.selectedIndex+direction+count)%count)
+  },
   chooseCandidate(number){
    const index=results?.samples.findIndex(sample=>sample.number===number)??-1
    if(index<0)throw Error('That candidate is unavailable.')
@@ -572,7 +714,7 @@ export function connectCreation(panel,editor,mode='create') {
   action(name){
    if(name==='download')return selected&&editor.download(file())
    if(name==='use-base')return selected&&editor.useBase(file())
-   if(name==='send-hires')return selected&&editor.sendHires(file(),readSettings())
+   if(name==='send-hires')return selected&&editor.sendHires(file(),readSettings(),selected.entry?.infotext)
    return control(name).click()
   },
  }

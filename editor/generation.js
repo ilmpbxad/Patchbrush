@@ -335,9 +335,8 @@ export function connectGeneration(panel, editor) {
   }
   picker.onchange = () => showSelection(true)
   stepReview = direction => {
-   const next = picker.selectedIndex + direction
-   if (next < 0 || next >= samples.length) return
-   picker.selectedIndex = next
+   if(samples.length<2)return
+   picker.selectedIndex = (picker.selectedIndex + direction + samples.length) % samples.length
    showSelection(true)
   }
   inspect.onclick = () => {

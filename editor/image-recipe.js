@@ -85,8 +85,10 @@ export function parseImageRecipe(text){
  if(size)[,settings.width,settings.height]=size
  const hiresSize=/^(\d+)x(\d+)$/i.exec(meta['Hires resize']??'')
  if(hiresSize)[,settings.hiresWidth,settings.hiresHeight]=hiresSize
- const unhandled=Object.keys(meta).filter(key=>/^(VAE|Refiner|ControlNet|Hires checkpoint|Hires module|Variation seed|Variation seed strength)/i.test(key))
- return {settings,workflow,hires,unhandled,model:meta.Model??'',hash:meta['Model hash']??'',seed:settings.seed??null}
+ const moduleFields=Object.keys(meta).filter(key=>/^Hires Module \d+$/i.test(key)).sort((a,b)=>Number(a.split(' ').at(-1))-Number(b.split(' ').at(-1)))
+ const hiresModules=moduleFields.map(key=>meta[key])
+ const unhandled=Object.keys(meta).filter(key=>/^(VAE|Refiner|ControlNet|Hires checkpoint|Variation seed|Variation seed strength)/i.test(key))
+ return {settings,workflow,hires,hiresModules,unhandled,model:meta.Model??'',hash:meta['Model hash']??'',seed:settings.seed??null}
 }
 
 function checkpointName(value){
@@ -97,6 +99,16 @@ export function planRecipe(recipe,controller,mode){
  const destination=controller.snapshot()
  const values={...recipe.settings}
  const skipped=[]
+ if(recipe.hiresModules?.length){
+  const recorded=recipe.hiresModules
+  if(mode==='txt2img'&&recorded.length===1&&recorded[0]==='Use same choices')values.hiresModules=''
+  else if(mode==='txt2img'&&recorded.length===1&&recorded[0]==='Built-in')values.hiresModules='[]'
+  else if(mode==='txt2img'){
+   const modules=recorded.map(name=>(destination.choices.hiresModules??[]).filter(module=>module===name||module.replace(/\.[^.]+$/,'')===name))
+   if(modules.every(matches=>matches.length===1))values.hiresModules=JSON.stringify(modules.map(([name])=>name))
+   else skipped.push(...recorded.filter((_,index)=>modules[index].length!==1).map(name=>'Hires module '+name))
+  }else skipped.push('Hires VAE / Text Encoder')
+ }
  if(recipe.model||recipe.hash){
   const matching=(destination.choices.checkpoint??[]).filter(value=>{
    const hash=/\[([0-9a-f]+)\]$/i.exec(value)?.[1]?.toLowerCase()
@@ -142,6 +154,7 @@ export function planLibraryDraft(recipe,controller,action){
  const warnings=[...new Set([...missing,...skipped,...recipe.unhandled])]
  const blocked=action==='regenerate'&&(mode!=='txt2img'||!present.has('seed')||
   Boolean((recipe.model||recipe.hash)&&!present.has('checkpoint'))||
-  recipe.hires&&(!present.has('hiresUpscaler')||recipe.unhandled.includes('Hires checkpoint')))
+  recipe.hires&&(!present.has('hiresUpscaler')||recipe.unhandled.includes('Hires checkpoint')||
+   Boolean(recipe.hiresModules?.length&&!present.has('hiresModules'))))
  return {mode,apply,warnings,blocked}
 }

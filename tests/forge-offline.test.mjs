@@ -4,9 +4,11 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { standaloneLatentUpscaler } from '../editor/hires.js';
 import { softInpaintingFields } from "../editor/commands.js";
+import { planRecipe } from "../editor/image-recipe.js";
 
 const responses = new Map([
   ["/sdapi/v1/sd-models", [{ title: "Fixture checkpoint" }]],
+  ["/sdapi/v1/sd-modules", [{ model_name: "fixture-vae.safetensors" }]],
   ["/sdapi/v1/samplers", [{ name: "Fixture sampler" }]],
   ["/sdapi/v1/schedulers", [{ name: "Fixture scheduler" }]],
   ["/sdapi/v1/options", { sd_model_checkpoint: "Fixture checkpoint" }],
@@ -86,6 +88,19 @@ assert.equal(requestBody.hr_checkpoint_name,undefined);
 assert.equal(requestBody.hr_sampler_name,undefined);
 assert.equal(requestBody.hr_scheduler,undefined);
 assert.equal(requestBody.hr_prompt,"");
+assert.deepEqual(capabilities.hiresModules,["fixture-vae.safetensors"]);
+const recipe={settings:{},hiresModules:["fixture-vae"]};
+const destination={ snapshot:()=>({settings:{hiresModules:""},choices:{hiresModules:capabilities.hiresModules}}), accepts:()=>true };
+const {apply,skipped}=planRecipe(recipe,destination,"txt2img");
+assert.deepEqual(skipped,[]);
+assert.deepEqual(apply,[["hiresModules",'["fixture-vae.safetensors"]']]);
+assert.deepEqual(planRecipe({...recipe,hiresModules:["missing-vae"]},destination,"txt2img").skipped,["Hires module missing-vae"]);
+await forge.createResult({...hires,settings:{...hires.settings,hiresWidth:"512",hiresModules:apply[0][1]}});
+assert.deepEqual([requestBody.hr_resize_x,requestBody.hr_resize_y],[512,384]);
+assert.deepEqual(requestBody.hr_additional_modules,["fixture-vae.safetensors"]);
+await forge.createResult({...hires,settings:{...hires.settings,hiresModules:"[]"}});
+assert.deepEqual(requestBody.hr_additional_modules,[]);
+await assert.rejects(forge.createResult({...hires,settings:{...hires.settings,hiresModules:'["missing-vae.safetensors"]'}}),/unavailable in Forge/);
 await forge.createResult({...hires,settings:{...hires.settings,
   hiresCheckpoint:"Fixture checkpoint",hiresSampler:"Euler",hiresScheduler:"simple",
   hiresPrompt:"(sharp edges:1.2) BREAK fine grain",hiresNegative:"soft edges",

@@ -310,7 +310,7 @@ export function connectAssistant(dialog, editor) {
    messages.push(response)
    if(!result.rejected&&canLaunchLocal(result.commands)){
     try{
-     const outcome=editor.apply(result.commands,snapshot)
+     const outcome=await editor.apply(result.commands,snapshot)
      const settings=result.commands.filter(command=>!startsGeneration(command)).map(command=>commandLabel(command).slice(0,240))
      response.text=[outcome,settings.length?'Applied settings and edits:\\n'+settings.map(label=>'• '+label).join('\\n'):'',response.text].filter(Boolean).join('\\n\\n').slice(0,12000)
     }catch(error){response.text=('Forge job did not start. '+error.message+'\\n\\n'+response.text).slice(0,12000)}
@@ -328,9 +328,9 @@ export function connectAssistant(dialog, editor) {
     const apply = document.createElement('button')
     apply.type = 'button'
     apply.textContent = promptDraft ? 'Use this prompt' : imageDraft&&!result.commands.some(startsGeneration) ? 'Use prompt and settings' : result.commands.some(startsGeneration) ? 'Apply and generate' : 'Apply to editor'
-    apply.onclick = () => {
+    apply.onclick = async () => {
      try {
-      const resultText = editor.apply(result.commands,snapshot)
+      const resultText = await editor.apply(result.commands,snapshot)
       apply.disabled = true
       apply.textContent = promptDraft ? 'Prompt loaded' : resultText
 

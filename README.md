@@ -17,6 +17,8 @@ Patchbrush is a Windows image editor for local Stable Diffusion Forge Neo workfl
 
 **Where to change Forge settings.** Use Forge’s own **Settings** tab for most global options, such as VAE and live previews. Patchbrush inherits Forge’s settings wherever it leaves a value unspecified. Values set by a Patchbrush workflow or an SDXL job override apply to requests from Patchbrush. The **Current Forge settings** section shows live values from Forge. After updating Forge, use **Refresh Forge values** to update that readout.
 
+**Start Forge automatically.** If Forge is offline and Patchbrush has no usable launcher saved, Windows asks you to select the Forge batch file you normally run. Patchbrush remembers the path in the local configuration. Cancel the picker to open Patchbrush without starting Forge. To choose a different file, run `"Launch Patchbrush.cmd" --choose-forge` from Command Prompt in the Patchbrush folder, or edit `forgeLauncher` in `Patchbrush.local.json`. Escape Windows backslashes in JSON or use forward slashes. Automated launches can set `PATCHBRUSH_FORGE_LAUNCHER` and `PATCHBRUSH_NO_BROWSER=1`. Patchbrush starts Forge only when its configured localhost port is free, then waits up to two minutes for the Forge API.
+
 ### Optional OpenAI features
 
 - **Subscription-backed chat.** Open **Settings → ChatGPT plan → Continue with ChatGPT**. Complete the approval in your browser, then return to Patchbrush. Available models come from the connected account.
@@ -35,6 +37,8 @@ Drag the bottom handle on the canvas or settings card to make the workspace tall
 When reviewing a masked OpenAI edit, use **Composite** to preview the actual blend and expand the mask to include the candidate’s new silhouette or shadow. For transparent candidates, choose how to handle the old image inside the original mask. Patchbrush can sample a uniform surrounding color, use a color you select, or use an aligned background PNG that matches the full target dimensions. Paint or erase the cleanup area to control the background layer. The **Restore original** brush hides the generated edit locally, even where the candidate is opaque. Scroll to zoom and right-drag to pan. Use the layer tools to sketch or erase sketches on either layer, or hide and reveal candidate pixels with a separate mask that moves with the candidate.
 
 Right-click a completed result and choose **Save image as PNG…** to pick a location. On supported desktop browsers, the picker remembers the last output folder. Other browsers use their normal download settings.
+
+**Extras → Upscale only** saves numbered pairs such as `1.png` and `1.jpg` in `outputs/upscale-only`. Patchbrush checks both formats in that folder before choosing the next number. The PNG keeps transparency. The JPG uses a white background for transparent areas. The Image library shows the PNG version of each pair.
 
 ## Launcher configuration
 
