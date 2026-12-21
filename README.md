@@ -4,9 +4,11 @@ Patchbrush is a Windows image editor for local Stable Diffusion Forge Neo workfl
 
 ## Install and open
 
-1. Install [Node.js 24 LTS](https://nodejs.org/) and make sure `node --version` works in a new terminal.
-2. Clone or download this repository into a writable folder. Patchbrush requires no npm install.
+1. On Windows, install [Node.js 24 LTS](https://nodejs.org/) and make sure `node --version` works in a new terminal. Keep Windows PowerShell (`powershell.exe`) available for the launcher and JPG export.
+2. Clone this repository into a writable folder, or use GitHub’s **Code → Download ZIP** and extract it. Patchbrush requires no npm install.
 3. Double-click `Launch Patchbrush.cmd`. The browser opens at `http://127.0.0.1:7870` by default. If it does not open automatically, paste that address into your browser. Use Chrome or Edge for remembered library folder access.
+
+For an icon launcher, create a Windows shortcut to `Launch Patchbrush.cmd`. In the shortcut’s **Properties → Change Icon**, browse to `Patchbrush.ico` in the same folder.
 
 ### Local Forge generation
 
@@ -19,6 +21,8 @@ Patchbrush is a Windows image editor for local Stable Diffusion Forge Neo workfl
 
 **Start Forge automatically.** If Forge is offline and Patchbrush has no usable launcher saved, Windows asks you to select the Forge batch file you normally run. Patchbrush remembers the path in the local configuration. Cancel the picker to open Patchbrush without starting Forge. To choose a different file, run `"Launch Patchbrush.cmd" --choose-forge` from Command Prompt in the Patchbrush folder, or edit `forgeLauncher` in `Patchbrush.local.json`. Escape Windows backslashes in JSON or use forward slashes. Automated launches can set `PATCHBRUSH_FORGE_LAUNCHER` and `PATCHBRUSH_NO_BROWSER=1`. Patchbrush starts Forge only when its configured localhost port is free, then waits up to two minutes for the Forge API.
 
+**Run Hires Fix on one batch result.** This requires a Forge Neo build that exposes its native `txt2img_upscale` action on the same localhost server as the Forge API. In **Text to image → Hires fix**, configure the second pass and leave **Run automatically with Generate** off if you want to refine just one image. Generate a batch, select a result, and click **Run Hires fix on selected image**.
+
 ### Optional OpenAI features
 
 - **Subscription-backed chat.** Open **Settings → ChatGPT plan → Continue with ChatGPT**. Complete the approval in your browser, then return to Patchbrush. Available models come from the connected account.
@@ -29,7 +33,7 @@ Patchbrush is a Windows image editor for local Stable Diffusion Forge Neo workfl
 ### Image library and optional visual search
 
 - Open **Image library** and choose the folders to browse. Patchbrush also includes its local outputs automatically. The browser stores remembered folder permissions where supported.
-- For local visual search on Windows x64, use the library's setup control to download and verify the managed Ollama runtime and its model into `runtime/ollama`. Allow disk space for the download and model files.
+- For local visual search on Windows x64, open **Image library → Set up visual search** to download the managed Ollama runtime and its model into `runtime/ollama`. Allow about 3.5 GB for the download and at least 9 GB of free space during setup. Select a library folder, enter a description, and click **Search visually**. The first pass through a large folder can take time. Finished captions are cached locally for later searches.
 - To use an existing [Ollama](https://ollama.com/download) installation, start it on `127.0.0.1:11434`, pull a supported vision model such as `moondream:1.8b`, and set `PATCHBRUSH_VISION_MODEL` to the installed model name before launching Patchbrush.
 
 Drag the bottom handle on the canvas or settings card to make the workspace taller. If it extends past the viewport, scroll the cards together. Double-click either handle to reset its height.
